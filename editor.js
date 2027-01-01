@@ -32,7 +32,7 @@ export function toggleLogin() {
 
 export function editPost(container, thread, post) {
   const title = el("input", { value: post?.title || "", placeholder: "title", required: true });
-  const body = el("textarea", { value: post?.body || "", rows: 14, required: true, placeholder: "write here. paste or drop images." });
+  const body = el("textarea", { value: post?.body || "", rows: 14, required: true, placeholder: "write here. blank line between paragraphs, ## heading, > quote. paste or drop images (3 or more in a row make a gallery)." });
   const picker = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", multiple: true });
   const preview = el("div", { className: "preview" });
   const message = el("span", { className: "message" });
@@ -126,7 +126,7 @@ export function addForm() {
   const type = el("select", {},
     ...[["album", "album"], ["show", "show"], ["vn", "visual novel"], ["game", "game"]]
       .map(([value, textContent]) => el("option", { value, textContent })));
-  const query = el("input", { placeholder: "title to search for", required: true });
+  const query = el("input", { placeholder: "title, or an apple music album link", required: true });
   const date = el("input", { type: "date", value: today(), required: true });
   const action = el("input", { value: VERBS.album, required: true });
   const search = el("button", { textContent: "search" });

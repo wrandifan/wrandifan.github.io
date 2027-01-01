@@ -31,18 +31,47 @@ const vndb = (filters, fields) =>
     body: JSON.stringify({ filters, fields, results: 10 }),
   }).then((data) => data.results);
 
+// IGDB (games) signs in through a Twitch developer app. Used once IGDB_CLIENT_ID and _SECRET are set.
+const hasIgdb = (env) => Boolean(env.IGDB_CLIENT_ID && env.IGDB_CLIENT_SECRET);
+let igdbToken; // { value, expires }, reused while this worker stays warm
+
+async function igdb(env, query) {
+  if (!igdbToken || igdbToken.expires < Date.now()) {
+    const auth = await getJson("https://id.twitch.tv/oauth2/token", {
+      method: "POST",
+      body: new URLSearchParams({ client_id: env.IGDB_CLIENT_ID, client_secret: env.IGDB_CLIENT_SECRET, grant_type: "client_credentials" }),
+    });
+    igdbToken = { value: auth.access_token, expires: Date.now() + (auth.expires_in - 60) * 1000 };
+  }
+  return getJson("https://api.igdb.com/v4/games", {
+    method: "POST",
+    headers: { "Client-ID": env.IGDB_CLIENT_ID, Authorization: `Bearer ${igdbToken.value}` },
+    body: query,
+  });
+}
+
+const unixDay = (seconds) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : "");
+
 // Each source: search(query) lists matches, fetch(id) returns the full metadata.
 const SOURCES = {
   album: {
     async search(q) {
+      const link = q.match(/music\.apple\.com\/([a-z]{2})\/album\/(?:[^/?#]+\/)?(\d+)/i);
+      if (link) {
+        const [, country, id] = link;
+        const sourceId = country.toLowerCase() === "us" ? id : `${country.toLowerCase()}-${id}`;
+        const album = await SOURCES.album.fetch(sourceId);
+        return [{ id: sourceId, label: `${album.title} - ${album.subtitle}` }];
+      }
       const data = await getJson(`https://itunes.apple.com/search?entity=album&limit=10&term=${encodeURIComponent(q)}`);
       return data.results.map((a) => ({
         id: a.collectionId,
         label: `${a.collectionName} - ${a.artistName} (${(a.releaseDate || "").slice(0, 4)})`,
       }));
     },
-    async fetch(id) {
-      const { results } = await getJson(`https://itunes.apple.com/lookup?entity=song&id=${id}`);
+    async fetch(sourceId) {
+      const [id, country = "us"] = String(sourceId).split("-").reverse();
+      const { results } = await getJson(`https://itunes.apple.com/lookup?entity=song&id=${id}&country=${country}`);
       const album = results.find((r) => r.wrapperType === "collection");
       if (!album) throw new Fail(404, "album not found");
       return {
@@ -102,11 +131,52 @@ const SOURCES = {
     },
   },
   game: {
-    async search(q) {
-      const data = await getJson(`https://store.steampowered.com/api/storesearch/?cc=us&l=en&term=${encodeURIComponent(q)}`);
-      return data.items.map((g) => ({ id: g.id, label: g.name }));
+    async search(q, env) {
+      if (hasIgdb(env)) {
+        const found = await igdb(env, `search "${q.replace(/["\\]/g, " ")}"; fields name, first_release_date, platforms.abbreviation; limit 12;`);
+        return found.map((g) => ({
+          id: `i${g.id}`,
+          label: `${g.name} (${[unixDay(g.first_release_date).slice(0, 4), (g.platforms || []).map((p) => p.abbreviation).filter(Boolean).join(", ")].filter(Boolean).join(" · ")})`,
+        }));
+      }
+      const term = encodeURIComponent(q);
+      const [steam, apps] = await Promise.allSettled([
+        getJson(`https://store.steampowered.com/api/storesearch/?cc=us&l=en&term=${term}`),
+        getJson(`https://itunes.apple.com/search?entity=software&country=jp&limit=6&term=${term}`),
+      ]);
+      if (steam.status === "rejected" && apps.status === "rejected") throw steam.reason;
+      return [
+        ...(steam.value?.items || []).map((g) => ({ id: g.id, label: `${g.name} (Steam)` })),
+        ...(apps.value?.results || []).map((a) => ({ id: `a${a.trackId}`, label: `${a.trackName} (App Store JP)` })),
+      ];
     },
-    async fetch(id) {
+    async fetch(id, env) {
+      if (String(id).startsWith("i")) {
+        const [game] = await igdb(env, `fields name, summary, url, first_release_date, cover.image_id, genres.name, platforms.name, involved_companies.developer, involved_companies.company.name; where id = ${Number(String(id).slice(1))};`);
+        if (!game) throw new Fail(404, "game not found");
+        const names = (list) => (list || []).map((x) => x.name).join(", ");
+        return {
+          title: game.name,
+          subtitle: (game.involved_companies || []).filter((c) => c.developer).map((c) => c.company.name).join(", "),
+          cover: game.cover ? `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/${game.cover.image_id}.jpg` : "",
+          url: game.url,
+          description: text(game.summary),
+          details: details([["released", unixDay(game.first_release_date)], ["genres", names(game.genres)], ["platforms", names(game.platforms)]]),
+        };
+      }
+      if (String(id).startsWith("a")) {
+        const { results } = await getJson(`https://itunes.apple.com/lookup?country=jp&id=${String(id).slice(1)}`);
+        const app = results[0];
+        if (!app) throw new Fail(404, "game not found");
+        return {
+          title: app.trackName,
+          subtitle: app.sellerName,
+          cover: app.artworkUrl512,
+          url: app.trackViewUrl,
+          description: (app.description || "").slice(0, 600),
+          details: details([["released", (app.releaseDate || "").slice(0, 10)], ["genres", (app.genres || []).join(", ")]]),
+        };
+      }
       const data = await getJson(`https://store.steampowered.com/api/appdetails?l=en&appids=${id}`);
       if (!data[id]?.success) throw new Fail(404, "game not found");
       const game = data[id].data;
@@ -227,7 +297,7 @@ async function route(request, env) {
     const source = SOURCES[url.searchParams.get("type")];
     const q = url.searchParams.get("q");
     if (!source || !q) throw new Fail(400, "type and q are required");
-    return source.search(q);
+    return source.search(q, env);
   }
 
   if (method === "POST" && resource === "images") {
@@ -249,8 +319,8 @@ async function route(request, env) {
     let meta, itemId;
     if (body.sourceId) {
       const sourceId = String(body.sourceId);
-      if (!/^v?\d+$/.test(sourceId)) throw new Fail(400, "bad id");
-      meta = await SOURCES[body.type].fetch(sourceId);
+      if (!/^(v|a|i|[a-z]{2}-)?\d+$/.test(sourceId)) throw new Fail(400, "bad id");
+      meta = await SOURCES[body.type].fetch(sourceId, env);
       itemId = `${body.type}:${sourceId}`;
     } else {
       need(body, "title");

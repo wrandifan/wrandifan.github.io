@@ -94,7 +94,18 @@ summary { cursor: pointer; padding: 0.5rem 0; }
 }
 @media (min-width: 701px) {
     .layout { display: block; max-width: none; margin: 0; }
-    main { max-width: 70ch; margin: 0 auto; }
+    /* centred while the wheel is away; slides right to make room when it comes out */
+    main {
+        --wide: min(60rem, 100% - 5rem);
+        width: var(--wide);
+        max-width: none;
+        margin-left: calc((100% - var(--wide)) / 2);
+        transition: margin-left 0.3s ease, width 0.3s ease;
+    }
+    .side.wheel:hover ~ main, .side.wheel:focus-within ~ main {
+        width: min(60rem, 100% - 20rem);
+        margin-left: max(19rem, (100% - 60rem) / 2 + 8rem);
+    }
     /* closed, the wheel is only a thin strip down the left edge that watches for the mouse */
     .side.wheel {
         --hub: 48%;
@@ -144,3 +155,42 @@ summary { cursor: pointer; padding: 0.5rem 0; }
 /* nested subthreads step inwards under their parent */
 .tree { list-style: none; }
 .tree .tree { margin: 0.25rem 0 0; padding-left: 1.2rem; border-left: 2px solid #0356fc; }
+
+/* a published post */
+body.reading main { background: rgba(255, 255, 255, 0.96); }
+.article { padding: 1.2rem clamp(0rem, 4vw, 3rem); }
+.kicker { margin: 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.article h1 { margin: 0.4rem 0; font-size: 2.3rem; line-height: 1.15; text-align: center; }
+.article .kicker, .byline { text-align: center; }
+.byline { margin: 0 0 1.5rem; padding-bottom: 1rem; border-bottom: 2px solid rgb(252, 179, 246); font-size: 0.9rem; opacity: 0.75; }
+.hero { display: block; margin: 0 auto 1.5rem; max-width: 100%; max-height: 24rem; }
+.prose { font-size: 1.15rem; line-height: 1.75; }
+.prose p { margin: 0 0 1.2rem; }
+.prose h2 { margin: 2rem 0 0.8rem; font-size: 1.5rem; }
+.prose blockquote { margin: 1.5rem 2rem; font-style: italic; text-align: center; white-space: pre-line; }
+.prose figure { margin: 1.5rem 0; }
+.prose figure img { display: block; width: 100%; border-radius: 0; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.5rem; margin: 1.5rem 0; }
+.gallery img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.neighbours { display: flex; justify-content: space-between; gap: 1rem; margin-top: 2rem; padding-top: 1rem; border-top: 2px solid rgb(252, 179, 246); }
+.neighbours a { max-width: 45%; text-decoration: none; }
+.neighbours a:last-child { text-align: right; margin-left: auto; }
+.neighbours small { display: block; opacity: 0.7; }
+.owner { margin-top: 1rem; text-align: right; font-size: 0.85rem; }
+/* index: type buttons, then a block per year */
+.chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.6rem 0; }
+.chip { margin: 0; border: 0; background: rgb(252, 179, 246); color: inherit; font-size: 1.15rem; padding: 0.25rem 0.8rem; }
+.chip.on, .chip:hover { background: rgb(185, 166, 148); }
+.chip small, .year summary small { margin-left: 0.5rem; font-size: 0.75rem; opacity: 0.65; }
+.year { border-bottom: 2px solid #0356fc; }
+.year summary { font-size: 1.5rem; padding: 0.4rem 0; }
+.year h4 { margin: 0.6rem 0 0.2rem; font-weight: 700; }
+table.index { width: 100%; border-collapse: collapse; margin: 0.25rem 0 0.75rem; }
+.index th { text-align: left; font-size: 0.75rem; opacity: 0.65; font-weight: 300; border-bottom: 2px solid rgb(252, 179, 246); }
+.index td { padding: 0.25rem 0.5rem 0.25rem 0; vertical-align: top; border-bottom: 1px solid rgba(3, 86, 252, 0.2); }
+.index td + td, .index th + th { width: 6.5rem; white-space: nowrap; font-size: 0.85rem; }
+.index small { margin-left: 0.5rem; opacity: 0.6; }
+/* anime pages: season over the title, studio and staff beside the cover */
+.season { margin: 0.8rem 0 -0.8rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.credit { margin: 0 0 0.2rem; }
+.credit small { display: inline-block; min-width: 10rem; opacity: 0.6; }

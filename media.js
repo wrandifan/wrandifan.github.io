@@ -136,9 +136,9 @@ function renderBlog() {
   }
   const post = posts.find((p) => p.thread === thread);
   $("status").textContent = post ? "" : "nothing here yet";
-  const box = writing(thread);
-  if (post) box.querySelector(":scope > div")?.remove(); // one post per page: no "write a post" here
-  $("page").replaceChildren(el("p", {}, el("a", { href: "blog.html", textContent: "← all posts" })), box);
+  const all = posts.filter((p) => p.thread.startsWith("blog:")).sort((a, b) => a.id - b.id);
+  const back = el("a", { href: "blog.html", textContent: "← all posts" });
+  $("page").replaceChildren(post ? article(post, { kicker: [back], siblings: all }) : el("p", {}, back));
 }
 
 // Home: the newest of each, under its own heading.
@@ -151,29 +151,63 @@ function renderHome() {
   $("status").textContent = blog.length || log.length ? "" : "nothing here yet";
 }
 
-function writing(key_) {
-  const section = el("section");
-  for (const post of posts.filter((p) => p.thread === key_)) {
-    const box = el("article", { className: "thread" },
-      el("h3", { textContent: post.title }),
-      el("div", { className: "date", textContent: post.date }),
-      ...renderBody(post.body));
-    if (key.get()) {
-      const edit = el("button", { textContent: "edit" });
-      edit.onclick = () => editPost(box, key_, post);
-      box.append(edit, deleteButton("delete post", `/posts/${post.id}`));
-    }
-    section.append(box);
-  }
-  if (key.get()) {
-    const box = el("div");
-    const write = el("button", { textContent: "write a post" });
-    write.onclick = () => editPost(box, key_);
-    box.append(write);
-    section.prepend(box);
-  }
-  return section;
+const longDate = (date) => new Date(`${date}T00:00`).toLocaleDateString("en-US", { dateStyle: "long" });
+const postHref = (post) => {
+  const [id, ep] = post.thread.split(":ep:");
+  return post.thread.startsWith("blog:") ? href(post.thread) : `${href(id, ep)}&post=${post.id}`;
+};
+const plain = (body) => body.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/^(##|>) ?/gm, "").trim();
+
+function writeButton(threadKey, label = "write a post") {
+  if (!key.get()) return null;
+  const box = el("div");
+  const button = el("button", { textContent: label });
+  button.onclick = () => editPost(box, threadKey);
+  box.append(button);
+  return box;
 }
+
+// The posts of a thread as headlines; each opens as its own article.
+function writing(threadKey) {
+  return el("section", {}, ...[writeButton(threadKey), ...posts.filter((p) => p.thread === threadKey).map((post) => {
+    const words = plain(post.body);
+    return el("article", { className: "thread" },
+      el("h2", {}, el("a", { href: postHref(post), textContent: post.title })),
+      el("div", { className: "date", textContent: longDate(post.date) }),
+      el("p", {}, `${words.slice(0, 240)}${words.length > 240 ? "..." : ""} `,
+        el("a", { href: postHref(post), textContent: "read more" })));
+  })].filter(Boolean));
+}
+
+// A single published post: headline, byline, header image, text, and its neighbours.
+function article(post, { kicker, cover, watched, siblings }) {
+  document.body.classList.add("reading");
+  document.title = `${post.title} - wrandifan`;
+  const at = siblings.findIndex((p) => p.id === post.id);
+  const link = (p, label) => (p ? el("a", { href: postHref(p) }, el("small", { textContent: label }), p.title) : el("span"));
+  const box = el("article", { className: "article" });
+  box.append(...[
+    el("p", { className: "kicker" }, ...kicker),
+    el("h1", { textContent: post.title }),
+    el("p", { className: "byline", textContent: ["by wrandifan", longDate(post.date), watched].filter(Boolean).join(" · ") }),
+    cover && !post.body.trim().startsWith("![") && el("img", { src: cover, alt: "", className: "hero" }),
+    el("div", { className: "prose" }, ...renderBody(post.body)),
+    el("nav", { className: "neighbours" }, link(siblings[at - 1], "← previous"), link(siblings[at + 1], "next →")),
+  ].filter(Boolean));
+  if (key.get()) {
+    const edit = el("button", { textContent: "edit" });
+    edit.onclick = () => editPost(box, post.thread, post);
+    box.append(el("div", { className: "owner" }, edit, deleteButton("delete post", `/posts/${post.id}`, () => {
+      location.href = post.thread.startsWith("blog:") ? "blog.html" : href(...post.thread.split(":ep:"));
+    })));
+  }
+  return box;
+}
+
+// Posts about one title, oldest first, so "next" reads forward through the episodes.
+const seriesOf = (id) => posts
+  .filter((p) => p.thread === id || p.thread.startsWith(`${id}:ep:`))
+  .sort((a, b) => a.thread.localeCompare(b.thread, undefined, { numeric: true }) || a.id - b.id);
 
 // Subthreads: everything you've logged or written about under a title, nested by the parts of its path.
 const SEP = " > ";
@@ -226,6 +260,26 @@ function renderTitle() {
   document.title = `${t.title} - media log`;
   const cover = t.cover && el("img", { src: t.cover, alt: "", className: "cover" });
 
+  // one post (or the one asked for) shows as an article, with the log tucked underneath
+  const here = posts.filter((p) => p.thread === (episode ? `${t.id}:ep:${episode}` : t.id));
+  const chosen = here.find((p) => p.id === Number(params.get("post"))) || (episode && here.length === 1 ? here[0] : null);
+  if (chosen) {
+    const logs = episode ? t.logs.filter((log) => log.episodes.some((ep) => under(ep, episode))) : t.logs;
+    const name = episode ? `${t.title} · ${threadName(t, episode.split(SEP).pop())}` : t.title;
+    $("page").replaceChildren(...[
+      article(chosen, {
+        kicker: [el("a", { href: href(t.id), textContent: name })],
+        cover: t.cover,
+        watched: logs[0] && `${logs[0].action.split(" ")[0]} ${longDate(logs[0].date)}`,
+        siblings: seriesOf(t.id),
+      }),
+      writeButton(chosen.thread, "write another post"),
+      episode && subthreads(t, episode),
+      episode && key.get() && NAMED.includes(t.type) && subthreadForm(t, episode),
+    ].filter(Boolean));
+    return;
+  }
+
   if (episode) {
     $("page").replaceChildren(...[
       trail(t, episode),
@@ -245,14 +299,19 @@ function renderTitle() {
     el("ol", {}, ...t.list.entries.map((entry) => el("li", { textContent: entry }))));
 
   $("page").replaceChildren(...[
+    t.kind === "anime" && t.year && el("p", { className: "season", textContent: [t.year, t.season].filter(Boolean).join(" · ") }),
     el("h2", { textContent: t.title }),
     el("div", { className: "body info" },
       cover,
       el("div", {},
         t.subtitle && el("p", { textContent: t.subtitle }),
-        ...(t.details || []).map(([label, value]) => el("p", { className: "date", textContent: `${label}: ${value}` })),
+        ...(t.credits || []).map(([label, value]) => el("p", { className: "credit" }, el("small", { textContent: label }), value)),
+        ...[["released", releasedOn(t)], ["completed", completedOn(t)]]
+          .filter(([, value]) => value)
+          .map(([label, value]) => el("p", { className: "date", textContent: `${label}: ${value}` })),
+        ...(t.details || []).filter(([label]) => label !== "released").map(([label, value]) => el("p", { className: "date", textContent: `${label}: ${value}` })),
         t.url && el("a", { href: t.url, textContent: "source" }))),
-    t.description && el("p", { textContent: t.description }),
+    t.kind !== "anime" && t.description && el("p", { textContent: t.description }),
     writing(t.id),
     subthreads(t),
     key.get() && NAMED.includes(t.type) && subthreadForm(t),
@@ -267,7 +326,7 @@ function renderTitle() {
 // The index covers your whole AniList list, not just the recent activity on the front page.
 const LIST_QUERY = `
 fragment entries on MediaListCollection {
-  lists { entries { status progress media { id type format isAdult title { userPreferred } } } }
+  lists { entries { status progress completedAt { year month day } media { id type format isAdult season seasonYear startDate { year month day } title { userPreferred } } } }
 }
 query ($userId: Int) {
   anime: MediaListCollection(userId: $userId, type: ANIME) { ...entries }
@@ -276,8 +335,29 @@ query ($userId: Int) {
 
 const MEDIA_QUERY = `
 query ($id: Int) {
-  Media(id: $id) { id type isAdult description(asHtml: false) title { userPreferred } coverImage { large } }
+  Media(id: $id) {
+    id type isAdult season seasonYear startDate { year month day } description(asHtml: false) title { userPreferred } coverImage { large }
+    studios(isMain: true) { nodes { name } }
+    staff(sort: [RELEVANCE, ID], perPage: 25) { edges { role node { name { full } } } }
+  }
 }`;
+
+// the people worth naming on a title's page, in this order
+const MAIN_ROLES = ["Original Creator", "Original Story", "Story & Art", "Story", "Art", "Director", "Series Composition", "Character Design", "Music"];
+
+function about(media) {
+  const staff = MAIN_ROLES.map((role) => [
+    role.toLowerCase(),
+    media.staff.edges.filter((e) => e.role === role).map((e) => e.node.name.full).join(", "),
+  ]);
+  return {
+    kind: media.type === "ANIME" ? "anime" : "manga",
+    year: media.seasonYear || media.startDate?.year,
+    season: media.season?.toLowerCase(),
+    released: fuzzy(media.startDate),
+    credits: [["studio", media.studios.nodes.map((n) => n.name).join(", ")], ...staff].filter(([, value]) => value),
+  };
+}
 
 async function anilist(query, variables) {
   const response = await fetch("https://graphql.anilist.co", {
@@ -289,12 +369,23 @@ async function anilist(query, variables) {
   return (await response.json()).data;
 }
 
+// AniList dates can be partial: 2020, 2020-04 or 2020-04-01
+const fuzzy = (date) =>
+  [date?.year, date?.month, date?.day].reduce((out, part, i) => (part && out.length === i ? [...out, String(part).padStart(2, "0")] : out), []).join("-");
+
+// release and completion dates, wherever they are kept for this kind of title
+const releasedOn = (t) => t.released || (t.details || []).find(([label]) => label === "released" || label === "premiered")?.[1] || "";
+// a finished-sounding log entry for the whole title; logs are newest first
+const completedOn = (t) =>
+  t.completed || t.logs.find((log) => !log.episodes?.length && /completed|finished|cleared|listened|watched/i.test(log.action) && !/episode/i.test(log.action))?.date || "";
+
 function titleFrom(media) {
   return {
     id: `anilist:${media.id}`,
     type: "anilist",
     title: media.title.userPreferred,
     cover: media.coverImage?.large,
+    released: fuzzy(media.startDate),
     url: `https://anilist.co/${media.type.toLowerCase()}/${media.id}`,
     description: (media.description || "").replace(/<[^>]*>/g, ""),
     logs: [],
@@ -304,16 +395,77 @@ function titleFrom(media) {
 async function loadIndex() {
   const { anime, manga } = await anilist(LIST_QUERY, { userId: USER_ID });
   for (const entry of [anime, manga].flatMap((c) => c.lists).flatMap((l) => l.entries)) {
-    const { media, status, progress } = entry;
+    const { media, status, progress, completedAt } = entry;
     if (media.isAdult || status === "PLANNING" || (status !== "COMPLETED" && !progress)) continue;
     const id = `anilist:${media.id}`;
     if (!titles.has(id)) titles.set(id, titleFrom(media));
+    Object.assign(titles.get(id), {
+      kind: media.type === "ANIME" ? "anime" : "manga",
+      year: media.seasonYear || media.startDate?.year,
+      season: media.season?.toLowerCase(),
+      released: fuzzy(media.startDate),
+      completed: fuzzy(completedAt),
+    });
     // tells an anime apart from the manga or novel with the same name
     titles.get(id).subtitle = (media.format || media.type).toLowerCase().replace(/_/g, " ");
   }
 }
 
-const GROUPS = { anilist: "anime & manga", show: "shows", album: "albums", vn: "visual novels", game: "games" };
+// The index is a tree: media > kind > year (> season, for anime) > title. Games are one flat list.
+const KINDS = { game: "games", album: "music", anime: "anime", manga: "manga", show: "shows", vn: "visual novels" };
+const SEASONS = ["winter", "spring", "summer", "fall"];
+
+// release year: AniList gives it directly, added titles have it among their details
+const yearOf = (t) =>
+  t.year || (t.details || []).find(([label]) => label === "released" || label === "premiered")?.[1].match(/\d{4}/)?.[0] || "unknown year";
+
+function levels(t) {
+  const kind = t.kind || t.type;
+  if (kind === "game") return [KINDS.game];
+  const path = [KINDS[kind], String(yearOf(t))];
+  if (kind === "anime") path.push(t.season || "no season");
+  return path;
+}
+
+// newest year first, seasons in calendar order, kinds in the order listed above
+function order(a, b) {
+  for (const list of [Object.values(KINDS), SEASONS]) {
+    if (list.includes(a) || list.includes(b)) return (list.indexOf(a) + 1 || 99) - (list.indexOf(b) + 1 || 99);
+  }
+  return b.localeCompare(a, undefined, { numeric: true });
+}
+
+// newest completion first; titles without one follow, A to Z
+const indexTable = (rows) =>
+  el("table", { className: "index" },
+    el("tr", {}, ...["title", "released", "completed"].map((label) => el("th", { textContent: label }))),
+    ...[...rows].sort((a, b) => completedOn(b).localeCompare(completedOn(a)) || a.title.localeCompare(b.title)).map((t) =>
+      el("tr", {},
+        el("td", {}, el("a", { href: href(t.id), textContent: t.title }), t.subtitle ? el("small", { textContent: t.subtitle }) : ""),
+        el("td", { textContent: releasedOn(t) || "—" }),
+        el("td", { textContent: completedOn(t) || "—" }))));
+
+// Everything under one kind: a block per year (the newest starts open), seasons as headings inside.
+function shelf(kind, found, searching, open) {
+  const group = (list, depth) => {
+    const groups = new Map();
+    for (const t of list) {
+      const name = levels(t)[depth] ?? "";
+      groups.set(name, [...(groups.get(name) || []), t]);
+    }
+    return [...groups.keys()].sort(order).map((name) => [name, groups.get(name)]);
+  };
+  if (kind === KINDS.game) return [indexTable(found)];
+  return group(found, 1).map(([year, inYear], i) => {
+    const id = `${kind}/${year}`;
+    if (i === 0 && !open.has(`seen ${kind}`)) open.add(id).add(`seen ${kind}`);
+    const block = el("details", { className: "year", open: searching || open.has(id) },
+      el("summary", {}, year, el("small", { textContent: `${inYear.length}` })),
+      ...group(inYear, 2).flatMap(([season, rows]) => [season && el("h4", { textContent: season }), indexTable(rows)].filter(Boolean)));
+    block.querySelector("summary").onclick = () => (block.open ? open.delete(id) : open.add(id));
+    return block;
+  });
+}
 
 // Matches titles, artists, track names and anything you've written.
 function searchText(t) {
@@ -329,22 +481,25 @@ function renderIndex() {
   search.className = "search";
   const results = el("div");
   const text = new Map(all.map((t) => [t, searchText(t)]));
+  const open = new Set();
+  const chips = el("div", { className: "chips" });
+  let chosen = null;
   const show = () => {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     const found = all.filter((t) => words.every((word) => text.get(t).includes(word)));
-    results.replaceChildren(...Object.entries(GROUPS).flatMap(([type, label]) => {
-      const group = found.filter((t) => t.type === type);
-      if (!group.length) return [];
-      return [
-        el("h3", { textContent: `${label} (${group.length})` }),
-        el("ul", { className: "index" }, ...group.map((t) =>
-          el("li", {}, el("a", { href: href(t.id), textContent: t.title }), t.subtitle ? ` · ${t.subtitle}` : ""))),
-      ];
+    const kinds = Object.values(KINDS).filter((kind) => found.some((t) => levels(t)[0] === kind));
+    const of = (kind) => found.filter((t) => levels(t)[0] === kind);
+    if (!kinds.includes(chosen)) chosen = kinds.includes(KINDS.anime) ? KINDS.anime : kinds[0];
+    chips.replaceChildren(...kinds.map((kind) => {
+      const chip = el("button", { type: "button", className: kind === chosen ? "chip on" : "chip" }, kind, el("small", { textContent: `${of(kind).length}` }));
+      chip.onclick = () => { chosen = kind; show(); };
+      return chip;
     }));
+    results.replaceChildren(...(chosen ? shelf(chosen, of(chosen), words.length > 0, open) : []));
     $("status").textContent = found.length ? "" : "no matches";
   };
   search.oninput = show;
-  $("page").replaceChildren(search, results);
+  $("page").replaceChildren(search, chips, results);
   show();
 }
 
@@ -407,9 +562,12 @@ async function start() {
       more = await loadAniList();
       // a title's own page needs its whole history for the episode list
       while (more && anilistId && page <= 10) more = await loadAniList();
-      if (anilistId && !titles.has(thread)) {
+      if (anilistId) {
         const { Media } = await anilist(MEDIA_QUERY, { id: anilistId });
-        if (!Media.isAdult) titles.set(thread, titleFrom(Media));
+        if (!Media.isAdult) {
+          if (!titles.has(thread)) titles.set(thread, titleFrom(Media));
+          Object.assign(titles.get(thread), about(Media));
+        }
       }
     } catch (error) {
       console.error(error);
