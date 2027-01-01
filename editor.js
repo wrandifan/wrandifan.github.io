@@ -25,6 +25,7 @@ export function toggleLogin() {
     key.clear();
     location.reload();
   } else {
+    sessionStorage.setItem("back", location.href);
     location.href = `${API}/login`;
   }
 }
@@ -105,6 +106,22 @@ export function logForm(item) {
   return form;
 }
 
+// Games and visual novels split into stories you name yourself: events, routes, character stories.
+// A subthread can hold more subthreads (character > chapter): its name is the whole path, joined by " > ".
+export function subthreadForm(item, parent) {
+  const name = el("input", { placeholder: "character, event or chapter", required: true, maxLength: 120, pattern: "[^>]+", title: "any name without >" });
+  const path = () => (parent ? `${parent} > ${name.value.trim()}` : name.value.trim());
+  const date = el("input", { type: "date", value: today(), required: true });
+  const action = el("input", { value: "read", required: true });
+  const button = el("button", { textContent: parent ? "add inside this" : "new subthread" });
+  const message = el("span", { className: "message" });
+  const form = el("form", {}, name, date, action, button, message);
+  form.onsubmit = run(button, message, () =>
+    api("/logs", { method: "POST", json: { thread: item.id, date: date.value, action: action.value, episode: path() } }),
+    () => { location.href = `media.html?t=${item.id}&ep=${encodeURIComponent(path())}`; });
+  return form;
+}
+
 export function addForm() {
   const type = el("select", {},
     ...[["album", "album"], ["show", "show"], ["vn", "visual novel"], ["game", "game"]]
@@ -116,11 +133,17 @@ export function addForm() {
   const manual = el("button", { textContent: "add without metadata", type: "button" });
   const message = el("span", { className: "message" });
   const results = el("div");
-  const form = el("form", {}, type, query, date, action, search, manual, message);
+  const cover = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp" });
+  const coverLabel = el("label", {}, "cover, if adding without metadata: ", cover);
+  const form = el("form", {}, type, query, date, action, search, manual, coverLabel, message);
   type.onchange = () => { action.value = VERBS[type.value]; results.replaceChildren(); };
 
   const add = (button, extra) => run(button, message,
-    () => api("/items", { method: "POST", json: { type: type.value, date: date.value, action: action.value, ...extra } }),
+    async () => {
+      const own = !extra.sourceId && cover.files[0];
+      const uploaded = own ? { cover: (await api("/images", { method: "POST", file: own })).url } : {};
+      return api("/items", { method: "POST", json: { type: type.value, date: date.value, action: action.value, ...extra, ...uploaded } });
+    },
     ({ id }) => { location.href = `media.html?t=${id}`; });
 
   manual.onclick = () => { if (query.value.trim()) add(manual, { title: query.value.trim() })(); };

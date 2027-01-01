@@ -1,12 +1,15 @@
 import { $, el, api, key, renderBody } from "./common.js";
-import { toggleLogin, editPost, deleteButton, logForm, addForm } from "./editor.js";
+import { toggleLogin, editPost, deleteButton, logForm, subthreadForm, addForm } from "./editor.js";
 
 const USER_ID = 283170; // anilist.co/user/wrandifan
+const section = document.body.dataset.page; // home, log or blog
 const params = new URLSearchParams(location.search);
 const thread = params.get("t"); // e.g. anilist:8915 or album:1440857781
 const episode = params.get("ep");
 const anilistId = thread?.startsWith("anilist:") ? Number(thread.split(":")[1]) : undefined;
 const SHOWN = /watched|read|completed|rewatched/i; // leaves out planning, paused and dropped
+const NAMED = ["game", "vn"]; // their subthreads have names instead of episode numbers
+const threadName = (t, ep) => (NAMED.includes(t.type) ? ep : `episode ${ep}`);
 const LABELS = { anilist: "anime / manga", album: "album", show: "show", vn: "visual novel", game: "game" };
 
 const QUERY = `
@@ -27,7 +30,7 @@ let posts = [];
 let page = 1;
 
 const day = (seconds) => new Date(seconds * 1000).toLocaleDateString("en-CA");
-const href = (id, ep) => `media.html?t=${id}${ep ? `&ep=${encodeURIComponent(ep)}` : ""}`;
+const href = (id, ep) => `${id.startsWith("blog:") ? "blog" : "media"}.html?t=${id}${ep ? `&ep=${encodeURIComponent(ep)}` : ""}`;
 
 // AniList progress is "6" or "3 - 5". Finishing a show logs "completed" instead of its last episode.
 function episodesOf({ status, progress, media }) {
@@ -89,9 +92,9 @@ const logList = (logs, removable) =>
       `${log.date} · ${log.action}${log.episode ? ` ${log.episode}` : ""}`,
       removable && log.id && deleteButton("remove entry", `/logs/${log.id}`))));
 
-function renderFront() {
+function logCards() {
   const latest = (t) => t.logs[0]?.date || "";
-  const cards = [...titles.values()]
+  return [...titles.values()]
     .filter((t) => t.logs.length)
     .sort((a, b) => latest(b).localeCompare(latest(a)))
     .map((t) => {
@@ -107,8 +110,45 @@ function renderFront() {
               el("a", { href: href(t.id, post.thread.split(":ep:")[1]), textContent: "show more" })),
             logList(t.logs.slice(0, 3)))));
     });
+}
+
+// Blog posts are the ones that belong to no title: their thread is "blog:<time>".
+function blogCards() {
+  return posts.filter((p) => p.thread.startsWith("blog:")).sort((a, b) => b.id - a.id).map((post) => {
+    const words = post.body.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim();
+    return el("article", { className: "thread" },
+      el("div", { className: "date", textContent: post.date }),
+      el("h2", {}, el("a", { href: href(post.thread), textContent: post.title })),
+      el("p", {}, `${words.slice(0, 200)}${words.length > 200 ? "..." : ""} `,
+        el("a", { href: href(post.thread), textContent: "show more" })));
+  });
+}
+
+function showCards(cards) {
   $("threads").replaceChildren(...cards);
-  $("status").textContent = cards.length ? "" : "nothing logged yet";
+  $("status").textContent = cards.length ? "" : "nothing here yet";
+}
+
+function renderBlog() {
+  if (!thread) {
+    showCards(blogCards());
+    return;
+  }
+  const post = posts.find((p) => p.thread === thread);
+  $("status").textContent = post ? "" : "nothing here yet";
+  const box = writing(thread);
+  if (post) box.querySelector(":scope > div")?.remove(); // one post per page: no "write a post" here
+  $("page").replaceChildren(el("p", {}, el("a", { href: "blog.html", textContent: "← all posts" })), box);
+}
+
+// Home: the newest of each, under its own heading.
+function renderHome() {
+  const blog = blogCards().slice(0, 3);
+  const log = logCards().slice(0, 5);
+  $("threads").replaceChildren(
+    ...(blog.length ? [el("h3", { textContent: "latest from the blog" }), ...blog] : []),
+    ...(log.length ? [el("h3", { textContent: "latest from the log" }), ...log] : []));
+  $("status").textContent = blog.length || log.length ? "" : "nothing here yet";
 }
 
 function writing(key_) {
@@ -135,23 +175,48 @@ function writing(key_) {
   return section;
 }
 
-// Episode threads: every episode you've logged or written about.
-function episodeList(t) {
-  const seen = new Map(); // episode -> date last watched
+// Subthreads: everything you've logged or written about under a title, nested by the parts of its path.
+const SEP = " > ";
+const under = (path, parent) => !parent || path === parent || path.startsWith(parent + SEP);
+
+function paths(t) {
+  const seen = new Map(); // full path -> date last logged
   for (const log of t.logs) for (const ep of log.episodes) if (!seen.has(ep)) seen.set(ep, log.date);
   for (const p of posts) {
     const [id, ep] = p.thread.split(":ep:");
     if (id === t.id && ep && !seen.has(ep)) seen.set(ep, p.date);
   }
-  if (!seen.size) return null;
-  const sorted = [...seen].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-  return el("section", {}, el("h3", { textContent: "episode threads" }),
-    el("ul", { className: "log" }, ...sorted.map(([ep, date]) => {
-      const count = posts.filter((p) => p.thread === `${t.id}:ep:${ep}`).length;
-      return el("li", {},
-        el("a", { href: href(t.id, ep), textContent: `episode ${ep}` }),
-        ` · ${date}${count ? ` · ${count} post${count > 1 ? "s" : ""}` : ""}`);
-    })));
+  return seen;
+}
+
+function tree(t, parent, seen = paths(t)) {
+  const depth = parent ? parent.split(SEP).length : 0;
+  const children = [...new Set([...seen.keys()]
+    .filter((path) => path !== parent && under(path, parent))
+    .map((path) => path.split(SEP).slice(0, depth + 1).join(SEP)))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (!children.length) return null;
+  return el("ul", { className: depth ? "tree" : "log tree" }, ...children.map((path) => {
+    const latest = [...seen].filter(([p]) => under(p, path)).map(([, date]) => date).sort().pop();
+    const count = posts.filter((p) => p.thread.startsWith(`${t.id}:ep:`) && under(p.thread.split(":ep:")[1], path)).length;
+    return el("li", {},
+      el("a", { href: href(t.id, path), textContent: threadName(t, path.split(SEP).pop()) }),
+      ` · ${latest}${count ? ` · ${count} post${count > 1 ? "s" : ""}` : ""}`,
+      tree(t, path, seen));
+  }));
+}
+
+function subthreads(t, parent) {
+  const list = tree(t, parent);
+  return list && el("section", {},
+    el("h3", { textContent: NAMED.includes(t.type) ? "stories & events" : "episode threads" }), list);
+}
+
+// home title > character > ... for the page you're on
+function trail(t, path) {
+  const parts = path.split(SEP).slice(0, -1);
+  return el("p", {}, el("a", { href: href(t.id), textContent: `← ${t.title}` }),
+    ...parts.flatMap((part, i) => [" / ", el("a", { href: href(t.id, parts.slice(0, i + 1).join(SEP)), textContent: threadName(t, part) })]));
 }
 
 function renderTitle() {
@@ -162,11 +227,14 @@ function renderTitle() {
   const cover = t.cover && el("img", { src: t.cover, alt: "", className: "cover" });
 
   if (episode) {
-    $("page").replaceChildren(
-      el("p", {}, el("a", { href: href(t.id), textContent: `← ${t.title}` })),
-      el("h2", { textContent: `episode ${episode}` }),
-      logList(t.logs.filter((log) => log.episodes.includes(episode))),
-      writing(`${t.id}:ep:${episode}`));
+    $("page").replaceChildren(...[
+      trail(t, episode),
+      el("h2", { textContent: threadName(t, episode.split(SEP).pop()) }),
+      logList(t.logs.filter((log) => log.episodes.some((ep) => under(ep, episode)))),
+      writing(`${t.id}:ep:${episode}`),
+      subthreads(t, episode),
+      key.get() && NAMED.includes(t.type) && subthreadForm(t, episode),
+    ].filter(Boolean));
     return;
   }
 
@@ -186,7 +254,8 @@ function renderTitle() {
         t.url && el("a", { href: t.url, textContent: "source" }))),
     t.description && el("p", { textContent: t.description }),
     writing(t.id),
-    episodeList(t),
+    subthreads(t),
+    key.get() && NAMED.includes(t.type) && subthreadForm(t),
     list,
     el("h3", { textContent: "log" }),
     logList(t.logs, admin),
@@ -251,7 +320,7 @@ function searchText(t) {
   const written = posts
     .filter((p) => p.thread === t.id || p.thread.startsWith(`${t.id}:ep:`))
     .map((p) => `${p.title} ${p.body.replace(/\]\([^)]*\)/g, "]")}`);
-  return [t.title, t.subtitle, ...(t.list?.entries || []), ...written].join("\n").toLowerCase();
+  return [t.title, t.subtitle, ...(t.list?.entries || []), ...t.logs.flatMap((log) => log.episodes), ...written].join("\n").toLowerCase();
 }
 
 function renderIndex() {
@@ -280,7 +349,13 @@ function renderIndex() {
 }
 
 const view = params.get("view");
-const render = () => (view === "index" ? renderIndex() : thread ? renderTitle() : renderFront());
+function render() {
+  if (section === "blog") renderBlog();
+  else if (section === "home") renderHome();
+  else if (view === "index") renderIndex();
+  else if (thread) renderTitle();
+  else showCards(logCards());
+}
 
 // GitHub sends you back with the session after the #. A session that has expired is dropped.
 async function restoreSession() {
@@ -288,6 +363,10 @@ async function restoreSession() {
   if (session) {
     key.set(session);
     history.replaceState(null, "", location.pathname + location.search);
+    // back to the page you were on when you clicked "log in"
+    const back = sessionStorage.getItem("back");
+    sessionStorage.removeItem("back");
+    if (back && back !== location.href) location.replace(back);
   }
   if (!key.get()) return;
   try {
@@ -301,7 +380,12 @@ async function start() {
   await restoreSession();
   $("login").textContent = key.get() ? "log out" : "log in";
   $("login").onclick = (event) => { event.preventDefault(); toggleLogin(); };
-  if (key.get() && !thread && !view) $("tools").append(addForm());
+  if (key.get() && section === "log" && !thread && !view) $("tools").append(addForm());
+  if (key.get() && section === "blog" && !thread) {
+    const write = el("button", { textContent: "write a post" });
+    write.onclick = () => editPost($("tools"), `blog:${Date.now()}`);
+    $("tools").append(write);
+  }
 
   const problems = [];
   try {
@@ -318,7 +402,7 @@ async function start() {
       console.error(error);
       problems.push("couldn't reach AniList");
     }
-  } else if (!thread || anilistId) {
+  } else if (section !== "blog" && (!thread || anilistId)) {
     try {
       more = await loadAniList();
       // a title's own page needs its whole history for the episode list
@@ -334,7 +418,7 @@ async function start() {
   }
   render();
   if (problems.length) $("status").textContent = problems.join(" · ");
-  $("more").hidden = !more || Boolean(thread) || Boolean(view);
+  $("more").hidden = !more || Boolean(thread) || Boolean(view) || section !== "log";
   $("more").onclick = async () => {
     $("more").disabled = true;
     try {
