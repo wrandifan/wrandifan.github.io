@@ -1,0 +1,13 @@
+name = "media-log"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+routes = [{ pattern = "api.wrandi.fans", custom_domain = true }]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "media-log"
+database_id = "3962988d-28c8-4555-9424-ad0ee442ae6e"
+
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "media-log-images"

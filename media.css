@@ -1,0 +1,60 @@
+body {
+    margin: 0;
+    background: url(bluearchivebkg.jpg) center / cover fixed;
+    font-family: "Nunito", sans-serif;
+    line-height: 1.5;
+    color: #30231c;
+}
+main {
+    display: flex;
+    flex-direction: column;
+    max-width: 70ch;
+    min-height: 100vh;
+    margin: 0 auto;
+    padding: 0.5rem 1rem;
+    box-sizing: border-box;
+    background: rgba(255, 255, 255, 0.9);
+}
+a { color: inherit; }
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px;
+    border-bottom: 2px solid #0356fc;
+}
+header p { margin: 0; font-size: 0.9rem; }
+.name { font-size: 1.4rem; font-weight: 700; text-decoration: none; }
+.thread { padding: 10px; border-bottom: 1px solid #0356fc; }
+.thread h2 { margin: 0.2rem 0 0.6rem; line-height: 1.2; font-size: 1.3rem; }
+.thread h2 a { text-decoration: none; }
+.thread h2 a:hover { background: rgb(252, 179, 246); }
+.date { font-size: 0.8rem; opacity: 0.72; }
+.body { display: flex; gap: 0.8rem; align-items: flex-start; }
+.body img { width: 4rem; border-radius: 5px; }
+.body > div { min-width: 0; }
+.body p { margin: 0 0 0.5rem; }
+.log { margin: 0; padding: 0; list-style: none; }
+.log li {
+    background: rgb(252, 179, 246);
+    border-radius: 5px;
+    padding: 0.1rem 0.5rem;
+    margin-bottom: 0.25rem;
+    font-size: 0.9rem;
+}
+button { align-self: center; margin: 12px; padding: 7px 20px; font: inherit; cursor: pointer; }
+footer { margin-top: auto; padding-top: 30px; text-align: center; font-size: 0.8rem; }
+img.inline, .preview img { max-width: 100%; border-radius: 5px; }
+.body img.cover { width: 10rem; }
+p { white-space: pre-line; overflow-wrap: anywhere; }
+form, .editor { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+.editor { flex-direction: column; align-items: stretch; }
+input, select, textarea { font: inherit; padding: 0.3rem; max-width: 100%; }
+button { margin: 4px; padding: 3px 14px; }
+button.result { display: block; text-align: left; width: 100%; margin: 4px 0; }
+.log button { font-size: 0.75rem; margin-left: 0.5rem; }
+summary { cursor: pointer; padding: 0.5rem 0; }
+.message { font-size: 0.9rem; }
+.search { width: 100%; box-sizing: border-box; margin-top: 0.8rem; }
+.index { padding: 0; list-style: none; }
+.index li { padding: 0.2rem 0; border-bottom: 1px solid rgba(3, 86, 252, 0.25); }
