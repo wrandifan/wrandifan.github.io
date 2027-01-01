@@ -46,3 +46,4 @@
         background-repeat: no-repeat;
     }
 }
+:root[data-theme="dark"] main > header { background: rgb(22, 20, 27); }

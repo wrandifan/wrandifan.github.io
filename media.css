@@ -209,3 +209,12 @@ table.index { width: 100%; border-collapse: collapse; margin: 0.25rem 0 0.75rem;
 .log li:has(> a) { position: relative; }
 .tree li:has(ul) > a::after { content: none; }
 .log li button { position: relative; z-index: 1; }
+/* the page header stays put while the rest scrolls under it */
+main > header {
+    position: sticky;
+    top: 0;
+    z-index: 2; /* above the raised links inside cards */
+    margin-top: -0.5rem;
+    padding-top: calc(10px + 0.5rem);
+    background: rgb(255, 255, 255);
+}
