@@ -1,7 +1,7 @@
 const ORIGINS = /^(https:\/\/wrandi\.fans|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 const IMAGE_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
 const MAX_IMAGE = 10 * 1024 * 1024;
-const TYPES = ["album", "show", "vn", "game"];
+const TYPES = ["album", "show", "vn", "game", "book"];
 
 class Fail extends Error {
   constructor(status, message) {
@@ -52,8 +52,34 @@ async function igdb(env, query) {
 
 const unixDay = (seconds) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : "");
 
+// Open Library needs no key, only a User-Agent naming the app.
+const openLibrary = (query) =>
+  getJson(`https://openlibrary.org/search.json?fields=key,title,author_name,first_publish_year,cover_i,number_of_pages_median&${query}`, {
+    headers: { "User-Agent": "media-log" },
+  }).then((data) => data.docs);
+
 // Each source: search(query) lists matches, fetch(id) returns the full metadata.
 const SOURCES = {
+  book: {
+    async search(q) {
+      const found = await openLibrary(`limit=12&q=${encodeURIComponent(q)}`);
+      return found.map((b) => ({
+        id: b.key.split("/").pop(),
+        label: `${b.title} - ${(b.author_name || ["unknown author"])[0]} (${b.first_publish_year || "?"})`,
+      }));
+    },
+    async fetch(id) {
+      const [book] = await openLibrary(`q=key:/works/${id}`);
+      if (!book) throw new Fail(404, "book not found");
+      return {
+        title: book.title,
+        subtitle: (book.author_name || []).join(", "),
+        cover: book.cover_i ? `https://covers.openlibrary.org/b/id/${book.cover_i}-L.jpg` : "",
+        url: `https://openlibrary.org/works/${id}`,
+        details: details([["released", String(book.first_publish_year || "")], ["pages", book.number_of_pages_median]]),
+      };
+    },
+  },
   album: {
     async search(q) {
       const link = q.match(/music\.apple\.com\/([a-z]{2})\/album\/(?:[^/?#]+\/)?(\d+)/i);
@@ -319,7 +345,7 @@ async function route(request, env) {
     let meta, itemId;
     if (body.sourceId) {
       const sourceId = String(body.sourceId);
-      if (!/^(v|a|i|[a-z]{2}-)?\d+$/.test(sourceId)) throw new Fail(400, "bad id");
+      if (!/^((v|a|i|[a-z]{2}-)?\d+|OL\d+W)$/.test(sourceId)) throw new Fail(400, "bad id");
       meta = await SOURCES[body.type].fetch(sourceId, env);
       itemId = `${body.type}:${sourceId}`;
     } else {

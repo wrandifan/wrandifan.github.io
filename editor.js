@@ -1,7 +1,7 @@
 // Everything that needs a login: logging in, writing, uploading, adding titles.
 import { API, el, api, key, today, renderBody } from "./common.js";
 
-const VERBS = { album: "listened", show: "watched", vn: "completed", game: "played" };
+const VERBS = { album: "listened", show: "watched", vn: "completed", game: "played", book: "read" };
 
 // Runs a request, shows any error next to the control, reloads on success.
 function run(button, message, task, done = () => location.reload()) {
@@ -124,7 +124,7 @@ export function subthreadForm(item, parent) {
 
 export function addForm() {
   const type = el("select", {},
-    ...[["album", "album"], ["show", "show"], ["vn", "visual novel"], ["game", "game"]]
+    ...[["album", "album"], ["show", "show"], ["vn", "visual novel"], ["game", "game"], ["book", "book / novel"]]
       .map(([value, textContent]) => el("option", { value, textContent })));
   const query = el("input", { placeholder: "title, or an apple music album link", required: true });
   const date = el("input", { type: "date", value: today(), required: true });

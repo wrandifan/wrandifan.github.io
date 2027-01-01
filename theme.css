@@ -1,0 +1,48 @@
+/* the dark mode button, and what changes in the dark. Pink boxes stay flat pink with dark text. */
+#theme {
+    position: fixed;
+    right: 0.6rem;
+    bottom: 0.6rem;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.35rem 0.6rem;
+    border: 0;
+    background: rgb(252, 179, 246);
+    color: #30231c;
+    font: 300 1rem "Nunito", sans-serif;
+    cursor: pointer;
+}
+/* the track and its knob */
+#theme::after {
+    content: "";
+    width: 2.4rem;
+    height: 1.2rem;
+    border-radius: 1rem;
+    background: radial-gradient(circle closest-side, #fff 80%, transparent 85%) left / 1.2rem 1.2rem no-repeat, rgb(185, 166, 148);
+    transition: background-position 0.2s;
+}
+#theme[aria-checked="true"]::after { background-position: right; background-color: #30231c; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="dark"] body { color: #ece6ef; background-color: #17141b; }
+/* its own wallpaper, placed so the figure sits beside the page where there is room */
+:root[data-theme="dark"] body[data-page] { background-color: #000; background-image: url(wallpaper-dark.jpg); background-position: 70% center; }
+:root[data-theme="dark"] .parallax { background-image: url(wallpaper-dark.jpg); background-position: 60% center; }
+:root[data-theme="dark"] main[class], :root[data-theme="dark"] body[data-page] main { background: rgba(20, 18, 24, 0.84); }
+:root[data-theme="dark"] body.reading main { background: rgba(20, 18, 24, 0.95); }
+:root[data-theme="dark"] body:not([data-page]) main { color: #30231c; } /* old pages: text sits on pink */
+:root[data-theme="dark"] :is(.side a, .log li, .chip, .plat a, .referral-link a) { color: #30231c; }
+:root[data-theme="dark"] :is(header, .thread, .year, .tree .tree, details details) { border-color: #6f9bff; }
+:root[data-theme="dark"] :is(.plat, .referral-header, .back-link) { color: #ece6ef; }
+:root[data-theme="dark"] .plat { color: #30231c; }
+/* wide screens: slide the art right so the figure stands clear of the page, and fade the edge it leaves */
+@media (min-width: 1500px) {
+    :root[data-theme="dark"] body[data-page] {
+        background-image: linear-gradient(90deg, #000 26rem, transparent 46rem), url(wallpaper-dark.jpg);
+        background-position: 0 0, calc(50% + 32rem) center;
+        background-size: cover, cover;
+        background-repeat: no-repeat;
+    }
+}

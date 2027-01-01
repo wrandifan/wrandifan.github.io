@@ -194,3 +194,5 @@ table.index { width: 100%; border-collapse: collapse; margin: 0.25rem 0 0.75rem;
 .season { margin: 0.8rem 0 -0.8rem; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; }
 .credit { margin: 0 0 0.2rem; }
 .credit small { display: inline-block; min-width: 10rem; opacity: 0.6; }
+.filters { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.4rem 0 0.8rem; }
+.filters button { margin: 0; }

@@ -8,9 +8,9 @@ const thread = params.get("t"); // e.g. anilist:8915 or album:1440857781
 const episode = params.get("ep");
 const anilistId = thread?.startsWith("anilist:") ? Number(thread.split(":")[1]) : undefined;
 const SHOWN = /watched|read|completed|rewatched/i; // leaves out planning, paused and dropped
-const NAMED = ["game", "vn"]; // their subthreads have names instead of episode numbers
+const NAMED = ["game", "vn", "book"]; // their subthreads have names instead of episode numbers
 const threadName = (t, ep) => (NAMED.includes(t.type) ? ep : `episode ${ep}`);
-const LABELS = { anilist: "anime / manga", album: "album", show: "show", vn: "visual novel", game: "game" };
+const LABELS = { anilist: "anime / manga", album: "album", show: "show", vn: "visual novel", game: "game", book: "book" };
 
 const QUERY = `
 query ($userId: Int, $mediaId: Int, $page: Int) {
@@ -333,10 +333,12 @@ query ($userId: Int) {
   manga: MediaListCollection(userId: $userId, type: MANGA) { ...entries }
 }`;
 
+const kindOf = (media) => (media.type === "ANIME" ? "anime" : media.format === "NOVEL" ? "book" : "manga");
+
 const MEDIA_QUERY = `
 query ($id: Int) {
   Media(id: $id) {
-    id type isAdult season seasonYear startDate { year month day } description(asHtml: false) title { userPreferred } coverImage { large }
+    id type format isAdult season seasonYear startDate { year month day } description(asHtml: false) title { userPreferred } coverImage { large }
     studios(isMain: true) { nodes { name } }
     staff(sort: [RELEVANCE, ID], perPage: 25) { edges { role node { name { full } } } }
   }
@@ -351,7 +353,7 @@ function about(media) {
     media.staff.edges.filter((e) => e.role === role).map((e) => e.node.name.full).join(", "),
   ]);
   return {
-    kind: media.type === "ANIME" ? "anime" : "manga",
+    kind: kindOf(media),
     year: media.seasonYear || media.startDate?.year,
     season: media.season?.toLowerCase(),
     released: fuzzy(media.startDate),
@@ -377,7 +379,7 @@ const fuzzy = (date) =>
 const releasedOn = (t) => t.released || (t.details || []).find(([label]) => label === "released" || label === "premiered")?.[1] || "";
 // a finished-sounding log entry for the whole title; logs are newest first
 const completedOn = (t) =>
-  t.completed || t.logs.find((log) => !log.episodes?.length && /completed|finished|cleared|listened|watched/i.test(log.action) && !/episode/i.test(log.action))?.date || "";
+  t.completed || t.logs.find((log) => !log.episodes?.length && /completed|finished|cleared|listened|watched|\bread\b/i.test(log.action) && !/episode/i.test(log.action))?.date || "";
 
 function titleFrom(media) {
   return {
@@ -400,7 +402,7 @@ async function loadIndex() {
     const id = `anilist:${media.id}`;
     if (!titles.has(id)) titles.set(id, titleFrom(media));
     Object.assign(titles.get(id), {
-      kind: media.type === "ANIME" ? "anime" : "manga",
+      kind: kindOf(media),
       year: media.seasonYear || media.startDate?.year,
       season: media.season?.toLowerCase(),
       released: fuzzy(media.startDate),
@@ -412,7 +414,7 @@ async function loadIndex() {
 }
 
 // The index is a tree: media > kind > year (> season, for anime) > title. Games are one flat list.
-const KINDS = { game: "games", album: "music", anime: "anime", manga: "manga", show: "shows", vn: "visual novels" };
+const KINDS = { game: "games", album: "music", anime: "anime", manga: "manga", book: "books & novels", show: "shows", vn: "visual novels" };
 const SEASONS = ["winter", "spring", "summer", "fall"];
 
 // release year: AniList gives it directly, added titles have it among their details
@@ -435,33 +437,57 @@ function order(a, b) {
   return b.localeCompare(a, undefined, { numeric: true });
 }
 
-// newest completion first; titles without one follow, A to Z
-const indexTable = (rows) =>
+// newest first for dates (titles without one go last), A to Z for titles
+const SORTS = {
+  "date completed": (a, b) => completedOn(b).localeCompare(completedOn(a)) || a.title.localeCompare(b.title),
+  "release date": (a, b) => releasedOn(b).localeCompare(releasedOn(a)) || a.title.localeCompare(b.title),
+  "title": (a, b) => a.title.localeCompare(b.title),
+};
+const hasPost = (t) => posts.some((p) => p.thread === t.id || p.thread.startsWith(`${t.id}:ep:`));
+const STATUSES = {
+  "any status": () => true,
+  "completed": (t) => Boolean(completedOn(t)),
+  "not completed": (t) => !completedOn(t),
+  "has a post": hasPost,
+};
+
+function sorted(rows, sort, reversed) {
+  const date = { "date completed": completedOn, "release date": releasedOn }[sort];
+  const out = [...rows].sort(SORTS[sort]);
+  if (!reversed) return out;
+  const dated = date ? out.filter(date) : out;
+  return [...dated.reverse(), ...(date ? out.filter((t) => !date(t)) : [])];
+}
+
+const indexTable = (rows, sort, reversed) =>
   el("table", { className: "index" },
     el("tr", {}, ...["title", "released", "completed"].map((label) => el("th", { textContent: label }))),
-    ...[...rows].sort((a, b) => completedOn(b).localeCompare(completedOn(a)) || a.title.localeCompare(b.title)).map((t) =>
+    ...sorted(rows, sort, reversed).map((t) =>
       el("tr", {},
         el("td", {}, el("a", { href: href(t.id), textContent: t.title }), t.subtitle ? el("small", { textContent: t.subtitle }) : ""),
         el("td", { textContent: releasedOn(t) || "—" }),
         el("td", { textContent: completedOn(t) || "—" }))));
 
 // Everything under one kind: a block per year (the newest starts open), seasons as headings inside.
-function shelf(kind, found, searching, open) {
+function shelf(kind, found, searching, open, sort, reversed) {
   const group = (list, depth) => {
     const groups = new Map();
     for (const t of list) {
       const name = levels(t)[depth] ?? "";
       groups.set(name, [...(groups.get(name) || []), t]);
     }
-    return [...groups.keys()].sort(order).map((name) => [name, groups.get(name)]);
+    const names = [...groups.keys()].sort(order);
+    // oldest first turns the years and seasons round too
+    if (reversed && sort !== "title") names.reverse();
+    return names.map((name) => [name, groups.get(name)]);
   };
-  if (kind === KINDS.game) return [indexTable(found)];
+  if (kind === KINDS.game || kind === "all") return [indexTable(found, sort, reversed)];
   return group(found, 1).map(([year, inYear], i) => {
     const id = `${kind}/${year}`;
     if (i === 0 && !open.has(`seen ${kind}`)) open.add(id).add(`seen ${kind}`);
     const block = el("details", { className: "year", open: searching || open.has(id) },
       el("summary", {}, year, el("small", { textContent: `${inYear.length}` })),
-      ...group(inYear, 2).flatMap(([season, rows]) => [season && el("h4", { textContent: season }), indexTable(rows)].filter(Boolean)));
+      ...group(inYear, 2).flatMap(([season, rows]) => [season && el("h4", { textContent: season }), indexTable(rows, sort, reversed)].filter(Boolean)));
     block.querySelector("summary").onclick = () => (block.open ? open.delete(id) : open.add(id));
     return block;
   });
@@ -483,23 +509,61 @@ function renderIndex() {
   const text = new Map(all.map((t) => [t, searchText(t)]));
   const open = new Set();
   const chips = el("div", { className: "chips" });
-  let chosen = null;
+  // tab and filters live in the address, so a filtered view can be bookmarked or shared
+  let chosen = params.get("kind") || "all";
+  const select = (name, values) => {
+    const node = el("select", { ariaLabel: name }, ...values.map((value) => el("option", { value, textContent: value })));
+    node.value = values.includes(params.get(name)) ? params.get(name) : values[0];
+    node.onchange = () => show();
+    return node;
+  };
+  const years = [...new Set(all.map((t) => String(yearOf(t))))].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const filters = {
+    year: select("year", ["any year", ...years]),
+    season: select("season", ["any season", ...SEASONS]),
+    status: select("status", Object.keys(STATUSES)),
+    sort: select("sort", Object.keys(SORTS)),
+    order: select("order", ["newest first", "oldest first"]),
+  };
+  const clear = el("button", { type: "button", textContent: "clear" });
+
   const show = () => {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const found = all.filter((t) => words.every((word) => text.get(t).includes(word)));
-    const kinds = Object.values(KINDS).filter((kind) => found.some((t) => levels(t)[0] === kind));
-    const of = (kind) => found.filter((t) => levels(t)[0] === kind);
-    if (!kinds.includes(chosen)) chosen = kinds.includes(KINDS.anime) ? KINDS.anime : kinds[0];
-    chips.replaceChildren(...kinds.map((kind) => {
+    const { year, season, status, sort, order: direction } = Object.fromEntries(Object.entries(filters).map(([name, node]) => [name, node.value]));
+    const matching = all.filter((t) =>
+      words.every((word) => text.get(t).includes(word)) &&
+      (year === "any year" || String(yearOf(t)) === year) &&
+      (season === "any season" || t.season === season) &&
+      STATUSES[status](t));
+    const reversed = direction === "oldest first";
+    // the same two choices read as A to Z and Z to A when sorting by title
+    const [first, second] = filters.order.options;
+    first.textContent = sort === "title" ? "A to Z" : "newest first";
+    second.textContent = sort === "title" ? "Z to A" : "oldest first";
+    const of = (kind) => (kind === "all" ? matching : matching.filter((t) => levels(t)[0] === kind));
+    chips.replaceChildren(...["all", ...Object.values(KINDS)].map((kind) => {
       const chip = el("button", { type: "button", className: kind === chosen ? "chip on" : "chip" }, kind, el("small", { textContent: `${of(kind).length}` }));
       chip.onclick = () => { chosen = kind; show(); };
       return chip;
     }));
-    results.replaceChildren(...(chosen ? shelf(chosen, of(chosen), words.length > 0, open) : []));
+    const found = of(chosen);
+    const narrowed = words.length > 0 || year !== "any year" || season !== "any season" || status !== "any status";
+    results.replaceChildren(...(found.length ? shelf(chosen, found, narrowed, open, sort, reversed) : []));
     $("status").textContent = found.length ? "" : "no matches";
+
+    const address = new URLSearchParams({ view: "index" });
+    if (chosen !== "all") address.set("kind", chosen);
+    if (search.value) address.set("q", search.value);
+    for (const [name, node] of Object.entries(filters)) if (node.selectedIndex) address.set(name, node.value);
+    history.replaceState(null, "", `?${address}`);
+  };
+  clear.onclick = () => {
+    search.value = "";
+    for (const node of Object.values(filters)) node.selectedIndex = 0;
+    show();
   };
   search.oninput = show;
-  $("page").replaceChildren(search, chips, results);
+  $("page").replaceChildren(chips, search, el("div", { className: "filters" }, ...Object.values(filters), clear), results);
   show();
 }
 
