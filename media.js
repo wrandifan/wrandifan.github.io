@@ -1,5 +1,5 @@
 import { $, el, api, key, renderBody } from "./common.js";
-import { loginForm, editPost, deleteButton, logForm, addForm } from "./editor.js";
+import { toggleLogin, editPost, deleteButton, logForm, addForm } from "./editor.js";
 
 const USER_ID = 283170; // anilist.co/user/wrandifan
 const params = new URLSearchParams(location.search);
@@ -282,9 +282,25 @@ function renderIndex() {
 const view = params.get("view");
 const render = () => (view === "index" ? renderIndex() : thread ? renderTitle() : renderFront());
 
+// GitHub sends you back with the session after the #. A session that has expired is dropped.
+async function restoreSession() {
+  const session = new URLSearchParams(location.hash.slice(1)).get("session");
+  if (session) {
+    key.set(session);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  if (!key.get()) return;
+  try {
+    await api("/auth");
+  } catch (error) {
+    if (error.status === 401) key.clear();
+  }
+}
+
 async function start() {
+  await restoreSession();
   $("login").textContent = key.get() ? "log out" : "log in";
-  $("login").onclick = (event) => { event.preventDefault(); loginForm(); };
+  $("login").onclick = (event) => { event.preventDefault(); toggleLogin(); };
   if (key.get() && !thread && !view) $("tools").append(addForm());
 
   const problems = [];

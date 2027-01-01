@@ -122,12 +122,56 @@ const SOURCES = {
   },
 };
 
+// --- sign in with GitHub ---------------------------------------------------
+// Only OWNER_ID gets a session: "<expiry>.<HMAC of expiry>", signed with SESSION_SECRET.
+const SITE = "https://wrandi.fans/media.html";
+const SESSION_DAYS = 30;
+
+const encode = (s) => new TextEncoder().encode(s);
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function sign(value, env) {
+  const key = await crypto.subtle.importKey("raw", encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, encode(value)));
+}
+
 async function isAdmin(request, env) {
-  const sent = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
-  if (!sent || !env.ADMIN_KEY) return false;
-  const hash = (s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  const [a, b] = await Promise.all([hash(sent), hash(env.ADMIN_KEY)]);
-  return crypto.subtle.timingSafeEqual(a, b);
+  const [expiry, signature] = (request.headers.get("Authorization") || "").replace(/^Bearer /, "").split(".");
+  if (!signature || !env.SESSION_SECRET || !(Number(expiry) > Date.now())) return false;
+  const expected = encode(await sign(expiry, env));
+  const sent = encode(signature);
+  return sent.byteLength === expected.byteLength && crypto.subtle.timingSafeEqual(sent, expected);
+}
+
+const redirect = (location, cookie) =>
+  new Response(null, { status: 302, headers: { Location: location, "Set-Cookie": cookie, "Cache-Control": "no-store" } });
+
+const stateCookie = (value, maxAge) => `state=${value}; Max-Age=${maxAge}; Path=/callback; HttpOnly; Secure; SameSite=Lax`;
+
+function login(env) {
+  const state = crypto.randomUUID();
+  const url = new URL("https://github.com/login/oauth/authorize");
+  url.search = new URLSearchParams({ client_id: env.GITHUB_CLIENT_ID, state }); // no scopes: identity only
+  return redirect(url.href, stateCookie(state, 600));
+}
+
+async function callback(request, env) {
+  const params = new URL(request.url).searchParams;
+  const state = (request.headers.get("Cookie") || "").match(/(?:^|; )state=([^;]+)/)?.[1];
+  if (!state || state !== params.get("state")) throw new Fail(400, "login expired, start again from the site");
+  const { access_token } = await getJson("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code: params.get("code") }),
+  });
+  if (!access_token) throw new Fail(401, "GitHub refused the login (check the client secret)");
+  const user = await getJson("https://api.github.com/user", {
+    headers: { Authorization: `Bearer ${access_token}`, "User-Agent": "media-log" },
+  });
+  if (String(user.id) !== env.OWNER_ID) throw new Fail(403, "this site only lets its owner log in");
+  const expiry = String(Date.now() + SESSION_DAYS * 86400000);
+  // after the #, so the session is never sent to the site's server
+  return redirect(`${SITE}#session=${expiry}.${await sign(expiry, env)}`, stateCookie("", 0));
 }
 
 function need(body, ...names) {
@@ -145,6 +189,9 @@ async function route(request, env) {
   const [resource, id] = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const method = request.method;
   const db = env.DB;
+
+  if (method === "GET" && resource === "login") return login(env);
+  if (method === "GET" && resource === "callback") return callback(request, env);
 
   if (method === "GET" && resource === "data") {
     const [items, logs, posts] = await db.batch([
@@ -171,8 +218,8 @@ async function route(request, env) {
     });
   }
 
-  // everything below changes data or spends requests, so it needs the key
-  if (!(await isAdmin(request, env))) throw new Fail(401, "wrong or missing key");
+  // everything below changes data or spends requests, so it needs the owner
+  if (!(await isAdmin(request, env))) throw new Fail(401, "not logged in");
 
   if (method === "GET" && resource === "auth") return { ok: true };
 

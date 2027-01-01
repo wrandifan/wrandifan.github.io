@@ -14,9 +14,9 @@ export function el(tag, props = {}, ...children) {
 export const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
 
 export const key = {
-  get: () => localStorage.getItem("mediaKey"),
-  set: (value) => localStorage.setItem("mediaKey", value),
-  clear: () => localStorage.removeItem("mediaKey"),
+  get: () => localStorage.getItem("mediaSession"),
+  set: (value) => localStorage.setItem("mediaSession", value),
+  clear: () => localStorage.removeItem("mediaSession"),
 };
 
 export async function api(path, { method = "GET", json, file } = {}) {
@@ -26,7 +26,7 @@ export async function api(path, { method = "GET", json, file } = {}) {
   if (file) headers["Content-Type"] = file.type;
   const response = await fetch(API + path, { method, headers, body: json ? JSON.stringify(json) : file });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status });
   return data;
 }
 

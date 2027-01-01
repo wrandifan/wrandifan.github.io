@@ -1,5 +1,5 @@
-// Everything that needs the key: logging in, writing, uploading, adding titles.
-import { $, el, api, key, today, renderBody } from "./common.js";
+// Everything that needs a login: logging in, writing, uploading, adding titles.
+import { API, el, api, key, today, renderBody } from "./common.js";
 
 const VERBS = { album: "listened", show: "watched", vn: "completed", game: "played" };
 
@@ -20,27 +20,13 @@ function run(button, message, task, done = () => location.reload()) {
   };
 }
 
-export function loginForm() {
+export function toggleLogin() {
   if (key.get()) {
     key.clear();
     location.reload();
-    return;
+  } else {
+    location.href = `${API}/login`;
   }
-  const input = el("input", { type: "password", placeholder: "key", required: true, autocomplete: "current-password" });
-  const button = el("button", { textContent: "log in" });
-  const message = el("span", { className: "message" });
-  const form = el("form", {}, input, button, message);
-  form.onsubmit = run(button, message, async () => {
-    key.set(input.value);
-    try {
-      await api("/auth");
-    } catch (error) {
-      key.clear();
-      throw error;
-    }
-  });
-  $("tools").replaceChildren(form);
-  input.focus();
 }
 
 export function editPost(container, thread, post) {
