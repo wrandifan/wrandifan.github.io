@@ -98,11 +98,26 @@ export function logForm(item) {
   const episode = item.type === "show" && el("select", {},
     el("option", { value: "", textContent: "whole show" }),
     ...(item.list?.entries || []).map((entry) => el("option", { value: entry.split(" · ")[0], textContent: entry })));
+  const volume = item.list?.label === "volumes" && el("select", {},
+    el("option", { value: "", textContent: "whole series" }),
+    ...item.list.entries.map((entry, i) => el("option", { value: `volume ${i + 1}`, textContent: entry })));
+  const part = episode || volume;
   const button = el("button", { textContent: "log it" });
   const message = el("span", { className: "message" });
-  const form = el("form", {}, date, action, episode, button, message);
+  const form = el("form", {}, date, action, part, button, message);
   form.onsubmit = run(button, message, () =>
-    api("/logs", { method: "POST", json: { thread: item.id, date: date.value, action: action.value, episode: episode?.value } }));
+    api("/logs", { method: "POST", json: { thread: item.id, date: date.value, action: action.value, episode: part?.value } }));
+  return form;
+}
+
+// For a manga or novel volume AniList hasn't recorded yet: goes to its thread, ready to write in.
+export function volumeForm(item) {
+  const number = el("input", { type: "number", min: 1, step: 1, required: true, placeholder: "volume number", ariaLabel: "volume number" });
+  const form = el("form", {}, number, el("button", { textContent: "open volume" }));
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    location.href = `media.html?t=${item.id}&ep=${encodeURIComponent(`volume ${Number(number.value)}`)}`;
+  };
   return form;
 }
 

@@ -1,5 +1,5 @@
 import { $, el, api, key, renderBody } from "./common.js";
-import { toggleLogin, editPost, deleteButton, logForm, subthreadForm, addForm } from "./editor.js";
+import { toggleLogin, editPost, deleteButton, logForm, subthreadForm, volumeForm, addForm } from "./editor.js";
 
 const USER_ID = 283170; // anilist.co/user/wrandifan
 const section = document.body.dataset.page; // home, log or blog
@@ -9,7 +9,15 @@ const episode = params.get("ep");
 const anilistId = thread?.startsWith("anilist:") ? Number(thread.split(":")[1]) : undefined;
 const SHOWN = /watched|read|completed|rewatched/i; // leaves out planning, paused and dropped
 const NAMED = ["game", "vn", "book"]; // their subthreads have names instead of episode numbers
-const threadName = (t, ep) => (NAMED.includes(t.type) ? ep : `episode ${ep}`);
+// Manga and light novels split into volumes, their threads named "volume 3". A book added from RanobeDB
+// knows each volume's title; AniList only knows how many you've read.
+const VOLUME = /^volume (\d+)$/;
+const listed = (t) => (t.list?.label === "volumes" ? t.list.entries : []);
+const threadName = (t, ep) => {
+  const volume = ep.match(VOLUME);
+  if (volume) return listed(t)[volume[1] - 1] || ep;
+  return NAMED.includes(t.type) ? ep : `episode ${ep}`;
+};
 const LABELS = { anilist: "anime / manga", album: "album", show: "show", vn: "visual novel", game: "game", book: "book" };
 
 const QUERY = `
@@ -223,6 +231,9 @@ function paths(t) {
     const [id, ep] = p.thread.split(":ep:");
     if (id === t.id && ep && !seen.has(ep)) seen.set(ep, p.date);
   }
+  // every volume gets a thread, logged or not
+  const volumes = t.volumes || listed(t).length;
+  for (let i = 1; i <= volumes; i++) if (!seen.has(`volume ${i}`)) seen.set(`volume ${i}`, "");
   return seen;
 }
 
@@ -238,15 +249,16 @@ function tree(t, parent, seen = paths(t)) {
     const count = posts.filter((p) => p.thread.startsWith(`${t.id}:ep:`) && under(p.thread.split(":ep:")[1], path)).length;
     return el("li", {},
       el("a", { href: href(t.id, path), textContent: threadName(t, path.split(SEP).pop()) }),
-      ` · ${latest}${count ? ` · ${count} post${count > 1 ? "s" : ""}` : ""}`,
+      [latest, count && `${count} post${count > 1 ? "s" : ""}`].filter(Boolean).map((text) => ` · ${text}`).join(""),
       tree(t, path, seen));
   }));
 }
 
 function subthreads(t, parent) {
   const list = tree(t, parent);
-  return list && el("section", {},
-    el("h3", { textContent: NAMED.includes(t.type) ? "stories & events" : "episode threads" }), list);
+  const volumes = !parent && [...paths(t).keys()].some((path) => VOLUME.test(path));
+  const heading = volumes ? "volumes" : NAMED.includes(t.type) ? "stories & events" : "episode threads";
+  return list && el("section", {}, el("h3", { textContent: heading }), list);
 }
 
 // home title > character > ... for the page you're on
@@ -296,8 +308,8 @@ function renderTitle() {
   }
 
   const admin = key.get() && t.type !== "anilist";
-  // a show's episode catalogue lives in the log form; only its logged episodes are listed
-  const list = t.list && t.list.label !== "episodes" && el("section", {},
+  // a show's episode catalogue lives in the log form; volumes are listed as threads above
+  const list = t.list && !["episodes", "volumes"].includes(t.list.label) && el("section", {},
     el("h3", { textContent: t.list.label }),
     el("ol", {}, ...t.list.entries.map((entry) => el("li", { textContent: entry }))));
 
@@ -318,6 +330,7 @@ function renderTitle() {
     writing(t.id),
     subthreads(t),
     key.get() && NAMED.includes(t.type) && subthreadForm(t),
+    key.get() && t.type === "anilist" && ["manga", "book"].includes(t.kind) && volumeForm(t),
     list,
     el("h3", { textContent: "log" }),
     logList(t.logs, admin, t.id),
@@ -339,9 +352,10 @@ query ($userId: Int) {
 const kindOf = (media) => (media.type === "ANIME" ? "anime" : media.format === "NOVEL" ? "book" : "manga");
 
 const MEDIA_QUERY = `
-query ($id: Int) {
+query ($id: Int, $userId: Int) {
+  Page(perPage: 1) { mediaList(userId: $userId, mediaId: $id) { status progressVolumes } }
   Media(id: $id) {
-    id type format isAdult season seasonYear startDate { year month day } description(asHtml: false) title { userPreferred } coverImage { large }
+    id type format isAdult volumes season seasonYear startDate { year month day } description(asHtml: false) title { userPreferred } coverImage { large }
     studios(isMain: true) { nodes { name } }
     staff(sort: [RELEVANCE, ID], perPage: 25) { edges { role node { name { full } } } }
   }
@@ -372,6 +386,12 @@ async function anilist(query, variables) {
   });
   if (!response.ok) throw new Error(`AniList returned ${response.status}`);
   return (await response.json()).data;
+}
+
+// how many volumes you've read; AniList's activity feed only records chapters, so this comes from your list
+function volumesRead(media, entry) {
+  if (media.type !== "MANGA" || !entry) return 0;
+  return (entry.status === "COMPLETED" && media.volumes) || entry.progressVolumes || 0;
 }
 
 // AniList dates can be partial: 2020, 2020-04 or 2020-04-01
@@ -645,10 +665,10 @@ async function start() {
       // a title's own page needs its whole history for the episode list
       while (more && anilistId && page <= 10) more = await loadAniList();
       if (anilistId) {
-        const { Media } = await anilist(MEDIA_QUERY, { id: anilistId });
+        const { Media, Page } = await anilist(MEDIA_QUERY, { id: anilistId, userId: USER_ID });
         if (!Media.isAdult) {
           if (!titles.has(thread)) titles.set(thread, titleFrom(Media));
-          Object.assign(titles.get(thread), about(Media));
+          Object.assign(titles.get(thread), about(Media), { volumes: volumesRead(Media, Page.mediaList[0]) });
         }
       }
     } catch (error) {
