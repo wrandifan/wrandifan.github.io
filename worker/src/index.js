@@ -52,23 +52,79 @@ async function igdb(env, query) {
 
 const unixDay = (seconds) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : "");
 
-// Open Library needs no key, only a User-Agent naming the app.
+// Open Library needs no key, only a User-Agent naming the app. It files a translated book under its
+// original title, so take the title and cover from the English edition when there is one.
 const openLibrary = (query) =>
-  getJson(`https://openlibrary.org/search.json?fields=key,title,author_name,first_publish_year,cover_i,number_of_pages_median&${query}`, {
+  getJson(`https://openlibrary.org/search.json?lang=en&fields=key,title,author_name,first_publish_year,cover_i,number_of_pages_median,editions,editions.title,editions.cover_i&${query}`, {
     headers: { "User-Agent": "media-log" },
-  }).then((data) => data.docs);
+  }).then((data) => data.docs.map((book) => {
+    const english = book.editions?.docs?.[0];
+    return { ...book, title: english?.title || book.title, cover_i: english?.cover_i || book.cover_i };
+  }));
+
+const ranobeDb = (path) => getJson(`https://ranobedb.org/api/v0/${path}`, { headers: { "User-Agent": "media-log" } });
+
+const aniList = (query, variables) =>
+  getJson("https://graphql.anilist.co", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+  }).then((response) => response.data);
 
 // Each source: search(query) lists matches, fetch(id) returns the full metadata.
 const SOURCES = {
+  // Three catalogues, told apart by id: r<n> RanobeDB, al<n> AniList, OL<n>W Open Library.
   book: {
     async search(q) {
-      const found = await openLibrary(`limit=12&q=${encodeURIComponent(q)}`);
-      return found.map((b) => ({
-        id: b.key.split("/").pop(),
-        label: `${b.title} - ${(b.author_name || ["unknown author"])[0]} (${b.first_publish_year || "?"})`,
-      }));
+      const term = encodeURIComponent(q);
+      const [ranobe, anilist, open] = await Promise.allSettled([
+        ranobeDb(`series?limit=8&q=${term}`),
+        aniList("query ($q: String) { Page(perPage: 6) { media(search: $q, type: MANGA, format: NOVEL, isAdult: false) { id title { romaji english } startDate { year } } } }", { q }),
+        openLibrary(`limit=6&q=${term}`),
+      ]);
+      if ([ranobe, anilist, open].every((r) => r.status === "rejected")) throw ranobe.reason;
+      return [
+        ...(ranobe.value?.series || []).map((b) => ({ id: `r${b.id}`, label: `${b.title} (light novel, ${b.volumes?.count || "?"} vols · RanobeDB)` })),
+        ...(anilist.value?.Page.media || []).map((m) => ({ id: `al${m.id}`, label: `${m.title.english || m.title.romaji} (${m.startDate.year || "?"} · AniList)` })),
+        ...(open.value || []).map((b) => ({
+          id: b.key.split("/").pop(),
+          label: `${b.title} - ${(b.author_name || ["unknown author"])[0]} (${b.first_publish_year || "?"} · Open Library)`,
+        })),
+      ];
     },
     async fetch(id) {
+      if (id.startsWith("r")) {
+        const { series } = await ranobeDb(`series/${id.slice(1)}`);
+        const staff = (role) => [...new Set(series.staff.filter((p) => p.role_type === role).map((p) => p.romaji || p.name))].join(", ");
+        const cover = series.books.find((b) => b.image && !b.image.nsfw)?.image.filename; // public page
+        const start = String(series.c_start_date || "");
+        return {
+          title: series.title,
+          subtitle: staff("author"),
+          cover: cover ? `https://images.ranobedb.org/${cover}` : "",
+          url: `https://ranobedb.org/series/${series.id}`,
+          description: text(series.book_description?.description || series.description),
+          details: details([
+            ["released", /^\d{8}$/.test(start) ? `${start.slice(0, 4)}-${start.slice(4, 6)}-${start.slice(6)}`.replace(/(-99)+$/, "") : ""],
+            ["artist", staff("artist")],
+          ]),
+          list: { label: "volumes", entries: series.books.map((b) => b.title) },
+        };
+      }
+      if (id.startsWith("al")) {
+        const { Media: m } = await aniList(
+          "query ($id: Int) { Media(id: $id) { siteUrl title { romaji english } description startDate { year month day } coverImage { extraLarge } staff(perPage: 4, sort: [RELEVANCE]) { edges { role node { name { full } } } } } }",
+          { id: Number(id.slice(2)) });
+        const { year, month, day } = m.startDate;
+        return {
+          title: m.title.english || m.title.romaji,
+          subtitle: m.staff.edges.filter((e) => /story/i.test(e.role)).map((e) => e.node.name.full).join(", "),
+          cover: m.coverImage.extraLarge,
+          url: m.siteUrl,
+          description: text(m.description),
+          details: details([["released", [year, month, day].filter(Boolean).map((n) => String(n).padStart(2, "0")).join("-")]]),
+        };
+      }
       const [book] = await openLibrary(`q=key:/works/${id}`);
       if (!book) throw new Fail(404, "book not found");
       return {
@@ -345,7 +401,7 @@ async function route(request, env) {
     let meta, itemId;
     if (body.sourceId) {
       const sourceId = String(body.sourceId);
-      if (!/^((v|a|i|[a-z]{2}-)?\d+|OL\d+W)$/.test(sourceId)) throw new Fail(400, "bad id");
+      if (!/^((v|a|i|r|al|[a-z]{2}-)?\d+|OL\d+W)$/.test(sourceId)) throw new Fail(400, "bad id");
       meta = await SOURCES[body.type].fetch(sourceId, env);
       itemId = `${body.type}:${sourceId}`;
     } else {

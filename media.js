@@ -86,11 +86,14 @@ async function loadOwn() {
   }
 }
 
-const logList = (logs, removable) =>
-  el("ul", { className: "log" }, ...logs.map((log) =>
-    el("li", {},
-      `${log.date} · ${log.action}${log.episode ? ` ${log.episode}` : ""}`,
-      removable && log.id && deleteButton("remove entry", `/logs/${log.id}`))));
+const logList = (logs, removable, titleId) =>
+  el("ul", { className: "log" }, ...logs.map((log) => {
+    const label = `${log.date} · ${log.action}${log.episode ? ` ${log.episode}` : ""}`;
+    const ep = log.episodes?.[0];
+    return el("li", {},
+      ep ? el("a", { href: href(titleId, ep), textContent: label }) : label,
+      removable && log.id && deleteButton("remove entry", `/logs/${log.id}`));
+  }));
 
 function logCards() {
   const latest = (t) => t.logs[0]?.date || "";
@@ -108,7 +111,7 @@ function logCards() {
           el("div", {},
             post && el("p", {}, `${words.slice(0, 200)}${words.length > 200 ? "..." : ""} `,
               el("a", { href: href(t.id, post.thread.split(":ep:")[1]), textContent: "show more" })),
-            logList(t.logs.slice(0, 3)))));
+            logList(t.logs.slice(0, 3), false, t.id))));
     });
 }
 
@@ -284,7 +287,7 @@ function renderTitle() {
     $("page").replaceChildren(...[
       trail(t, episode),
       el("h2", { textContent: threadName(t, episode.split(SEP).pop()) }),
-      logList(t.logs.filter((log) => log.episodes.some((ep) => under(ep, episode)))),
+      logList(t.logs.filter((log) => log.episodes.some((ep) => under(ep, episode))), false, t.id),
       writing(`${t.id}:ep:${episode}`),
       subthreads(t, episode),
       key.get() && NAMED.includes(t.type) && subthreadForm(t, episode),
@@ -317,7 +320,7 @@ function renderTitle() {
     key.get() && NAMED.includes(t.type) && subthreadForm(t),
     list,
     el("h3", { textContent: "log" }),
-    logList(t.logs, admin),
+    logList(t.logs, admin, t.id),
     admin && logForm(t),
     admin && deleteButton("remove this title", `/items/${t.id}`, () => { location.href = "media.html"; }),
   ].filter(Boolean)); // replaceChildren would print "undefined" or "false"
@@ -463,7 +466,7 @@ const indexTable = (rows, sort, reversed) =>
   el("table", { className: "index" },
     el("tr", {}, ...["title", "released", "completed"].map((label) => el("th", { textContent: label }))),
     ...sorted(rows, sort, reversed).map((t) =>
-      el("tr", {},
+      el("tr", { onclick: (event) => { if (!event.target.closest("a")) location.href = href(t.id); } },
         el("td", {}, el("a", { href: href(t.id), textContent: t.title }), t.subtitle ? el("small", { textContent: t.subtitle }) : ""),
         el("td", { textContent: releasedOn(t) || "—" }),
         el("td", { textContent: completedOn(t) || "—" }))));
@@ -526,6 +529,11 @@ function renderIndex() {
     order: select("order", ["newest first", "oldest first"]),
   };
   const clear = el("button", { type: "button", textContent: "clear" });
+  // logged in: add what isn't listed, without leaving the index
+  const adder = key.get() ? addForm() : null;
+  if (adder) adder.querySelector("summary").textContent = "add something that isn't listed";
+  const onAniList = el("p");
+  const TYPE_OF = { [KINDS.game]: "game", [KINDS.album]: "album", [KINDS.book]: "book", [KINDS.show]: "show", [KINDS.vn]: "vn" };
 
   const show = () => {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -551,6 +559,16 @@ function renderIndex() {
     results.replaceChildren(...(found.length ? shelf(chosen, found, narrowed, open, sort, reversed) : []));
     $("status").textContent = found.length ? "" : "no matches";
 
+    // anime and manga come from your AniList list, so those are added over there
+    const fromAniList = chosen === KINDS.anime || chosen === KINDS.manga;
+    if (adder) {
+      adder.hidden = fromAniList;
+      adder.fill(TYPE_OF[chosen], search.value);
+      onAniList.replaceChildren(...(fromAniList
+        ? [el("a", { href: `https://anilist.co/search/${chosen}?search=${encodeURIComponent(search.value)}`, target: "_blank", rel: "noopener", textContent: `find ${search.value ? `"${search.value}"` : "it"} on AniList to add it` })]
+        : []));
+    }
+
     const address = new URLSearchParams({ view: "index" });
     if (chosen !== "all") address.set("kind", chosen);
     if (search.value) address.set("q", search.value);
@@ -563,7 +581,7 @@ function renderIndex() {
     show();
   };
   search.oninput = show;
-  $("page").replaceChildren(chips, search, el("div", { className: "filters" }, ...Object.values(filters), clear), results);
+  $("page").replaceChildren(chips, search, el("div", { className: "filters" }, ...Object.values(filters), clear), ...[adder, adder && onAniList].filter(Boolean), results);
   show();
 }
 

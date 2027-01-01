@@ -158,5 +158,14 @@ export function addForm() {
       if (!found.length) message.textContent = "no matches";
     });
 
-  return el("details", {}, el("summary", { textContent: "add media" }), form, results);
+  const box = el("details", {}, el("summary", { textContent: "add media" }), form, results);
+  // lets the index hand over the tab you're on and what you typed
+  box.fill = (kind, text) => {
+    if (kind && kind !== type.value) {
+      type.value = kind;
+      type.onchange();
+    }
+    query.value = text;
+  };
+  return box;
 }

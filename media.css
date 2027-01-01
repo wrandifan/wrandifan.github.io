@@ -196,3 +196,16 @@ table.index { width: 100%; border-collapse: collapse; margin: 0.25rem 0 0.75rem;
 .credit small { display: inline-block; min-width: 10rem; opacity: 0.6; }
 .filters { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.4rem 0 0.8rem; }
 .filters button { margin: 0; }
+/* clickable areas: the headline link is stretched over its whole card; other links sit on top of it */
+.thread { position: relative; }
+.thread h2 a::after { content: ""; position: absolute; inset: 0; }
+.thread p a, .thread .log a, .thread button { position: relative; z-index: 1; }
+.thread:has(h2 a):hover, .index tr:has(td):hover { background: rgba(252, 179, 246, 0.25); }
+.index tr:has(td) { cursor: pointer; }
+.log a { text-decoration: none; }
+.log li:has(> a):hover { background: rgb(185, 166, 148); }
+/* episode and subthread rows: anywhere on the line, unless it holds more rows underneath */
+.log li > a:first-child::after { content: ""; position: absolute; inset: 0; }
+.log li:has(> a) { position: relative; }
+.tree li:has(ul) > a::after { content: none; }
+.log li button { position: relative; z-index: 1; }
