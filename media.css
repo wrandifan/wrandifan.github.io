@@ -1,45 +1,16 @@
 body {
     margin: 0;
-    background: url(wallpaper.jpg) center / cover fixed;
+    background: url(bluearchivebkg.jpg) center / cover fixed;
     font-family: "Nunito", sans-serif;
     line-height: 1.5;
     color: #30231c;
 }
-.layout {
-    display: flex;
-    gap: 0.8rem;
-    max-width: calc(70ch + 12rem);
-    margin: 0 auto;
-    padding: 0 0.5rem;
-    align-items: flex-start;
-}
-/* the old home page buttons, stacked as a sidebar */
-.side {
-    position: sticky;
-    top: 0.5rem;
-    flex: 0 0 9rem;
-    margin-top: 0.5rem;
-    padding: 0.6rem;
-    background: rgba(255, 255, 255, 0.55);
-    display: flex;
-    flex-direction: column;
-    gap: 0.1em;
-}
-.side a {
-    background: rgb(252, 179, 246);
-    font-size: 1.6rem;
-    font-weight: 300;
-    line-height: 1;
-    padding: 0.35rem 0.75rem 0.4rem;
-    text-decoration: none;
-}
-.side a:hover, .side a[aria-current] { background: rgb(185, 166, 148); }
 main {
     display: flex;
     flex-direction: column;
-    flex: 1;
-    min-width: 0;
+    max-width: 70ch;
     min-height: 100vh;
+    margin: 0 auto;
     padding: 0.5rem 1rem;
     box-sizing: border-box;
     background: rgba(255, 255, 255, 0.9);
@@ -87,54 +58,3 @@ summary { cursor: pointer; padding: 0.5rem 0; }
 .search { width: 100%; box-sizing: border-box; margin-top: 0.8rem; }
 .index { padding: 0; list-style: none; }
 .index li { padding: 0.2rem 0; border-bottom: 1px solid rgba(3, 86, 252, 0.25); }
-@media (max-width: 700px) {
-    .layout { flex-direction: column; align-items: stretch; }
-    .side { position: static; flex: none; flex-direction: row; flex-wrap: wrap; gap: 0.3rem; }
-    .side a { font-size: 1.1rem; }
-}
-@media (min-width: 701px) {
-    /* the wheel hugs the left edge of the window; the page sits in the space beside it */
-    .layout { max-width: none; margin: 0; padding: 0 0.8rem 0 0; }
-    main { max-width: 70ch; margin: 0 auto; }
-    .side.wheel {
-        --hub: 45%;
-        flex: 0 0 20rem;
-        height: 100vh;
-        top: 0;
-        margin: 0;
-        padding: 0;
-        display: block;
-        position: sticky;
-        overflow: hidden;
-        background: none;
-        touch-action: none;
-        cursor: grab;
-        user-select: none;
-    }
-    /* the see-through backing the old home page had, cut to a half circle */
-    .wheel::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: calc(var(--hub) - 19.5rem);
-        width: 19.5rem;
-        height: 39rem;
-        border-radius: 0 19.5rem 19.5rem 0;
-        background: rgba(255, 255, 255, 0.45);
-    }
-    .wheel a {
-        position: absolute;
-        left: 0; /* the hub */
-        top: calc(var(--hub) - 1.25rem);
-        width: 10rem;
-        height: 2.5rem;
-        box-sizing: border-box;
-        display: flex;
-        align-items: center;
-        padding: 0 0.75rem;
-        font-size: 2rem;
-        white-space: nowrap;
-        transform-origin: 0 50%;
-        transition: transform 0.35s ease;
-    }
-}

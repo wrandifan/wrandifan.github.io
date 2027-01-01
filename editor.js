@@ -25,7 +25,6 @@ export function toggleLogin() {
     key.clear();
     location.reload();
   } else {
-    sessionStorage.setItem("back", location.href);
     location.href = `${API}/login`;
   }
 }

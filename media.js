@@ -2,7 +2,6 @@ import { $, el, api, key, renderBody } from "./common.js";
 import { toggleLogin, editPost, deleteButton, logForm, addForm } from "./editor.js";
 
 const USER_ID = 283170; // anilist.co/user/wrandifan
-const section = document.body.dataset.page; // home, log or blog
 const params = new URLSearchParams(location.search);
 const thread = params.get("t"); // e.g. anilist:8915 or album:1440857781
 const episode = params.get("ep");
@@ -28,7 +27,7 @@ let posts = [];
 let page = 1;
 
 const day = (seconds) => new Date(seconds * 1000).toLocaleDateString("en-CA");
-const href = (id, ep) => `${id.startsWith("blog:") ? "blog" : "media"}.html?t=${id}${ep ? `&ep=${encodeURIComponent(ep)}` : ""}`;
+const href = (id, ep) => `media.html?t=${id}${ep ? `&ep=${encodeURIComponent(ep)}` : ""}`;
 
 // AniList progress is "6" or "3 - 5". Finishing a show logs "completed" instead of its last episode.
 function episodesOf({ status, progress, media }) {
@@ -90,9 +89,9 @@ const logList = (logs, removable) =>
       `${log.date} · ${log.action}${log.episode ? ` ${log.episode}` : ""}`,
       removable && log.id && deleteButton("remove entry", `/logs/${log.id}`))));
 
-function logCards() {
+function renderFront() {
   const latest = (t) => t.logs[0]?.date || "";
-  return [...titles.values()]
+  const cards = [...titles.values()]
     .filter((t) => t.logs.length)
     .sort((a, b) => latest(b).localeCompare(latest(a)))
     .map((t) => {
@@ -108,45 +107,8 @@ function logCards() {
               el("a", { href: href(t.id, post.thread.split(":ep:")[1]), textContent: "show more" })),
             logList(t.logs.slice(0, 3)))));
     });
-}
-
-// Blog posts are the ones that belong to no title: their thread is "blog:<time>".
-function blogCards() {
-  return posts.filter((p) => p.thread.startsWith("blog:")).sort((a, b) => b.id - a.id).map((post) => {
-    const words = post.body.replace(/!\[[^\]]*\]\([^)]*\)/g, "").trim();
-    return el("article", { className: "thread" },
-      el("div", { className: "date", textContent: post.date }),
-      el("h2", {}, el("a", { href: href(post.thread), textContent: post.title })),
-      el("p", {}, `${words.slice(0, 200)}${words.length > 200 ? "..." : ""} `,
-        el("a", { href: href(post.thread), textContent: "show more" })));
-  });
-}
-
-function showCards(cards) {
   $("threads").replaceChildren(...cards);
-  $("status").textContent = cards.length ? "" : "nothing here yet";
-}
-
-function renderBlog() {
-  if (!thread) {
-    showCards(blogCards());
-    return;
-  }
-  const post = posts.find((p) => p.thread === thread);
-  $("status").textContent = post ? "" : "nothing here yet";
-  const box = writing(thread);
-  if (post) box.querySelector(":scope > div")?.remove(); // one post per page: no "write a post" here
-  $("page").replaceChildren(el("p", {}, el("a", { href: "blog.html", textContent: "← all posts" })), box);
-}
-
-// Home: the newest of each, under its own heading.
-function renderHome() {
-  const blog = blogCards().slice(0, 3);
-  const log = logCards().slice(0, 5);
-  $("threads").replaceChildren(
-    ...(blog.length ? [el("h3", { textContent: "latest from the blog" }), ...blog] : []),
-    ...(log.length ? [el("h3", { textContent: "latest from the log" }), ...log] : []));
-  $("status").textContent = blog.length || log.length ? "" : "nothing here yet";
+  $("status").textContent = cards.length ? "" : "nothing logged yet";
 }
 
 function writing(key_) {
@@ -318,13 +280,7 @@ function renderIndex() {
 }
 
 const view = params.get("view");
-function render() {
-  if (section === "blog") renderBlog();
-  else if (section === "home") renderHome();
-  else if (view === "index") renderIndex();
-  else if (thread) renderTitle();
-  else showCards(logCards());
-}
+const render = () => (view === "index" ? renderIndex() : thread ? renderTitle() : renderFront());
 
 // GitHub sends you back with the session after the #. A session that has expired is dropped.
 async function restoreSession() {
@@ -332,10 +288,6 @@ async function restoreSession() {
   if (session) {
     key.set(session);
     history.replaceState(null, "", location.pathname + location.search);
-    // back to the page you were on when you clicked "log in"
-    const back = sessionStorage.getItem("back");
-    sessionStorage.removeItem("back");
-    if (back && back !== location.href) location.replace(back);
   }
   if (!key.get()) return;
   try {
@@ -349,12 +301,7 @@ async function start() {
   await restoreSession();
   $("login").textContent = key.get() ? "log out" : "log in";
   $("login").onclick = (event) => { event.preventDefault(); toggleLogin(); };
-  if (key.get() && section === "log" && !thread && !view) $("tools").append(addForm());
-  if (key.get() && section === "blog" && !thread) {
-    const write = el("button", { textContent: "write a post" });
-    write.onclick = () => editPost($("tools"), `blog:${Date.now()}`);
-    $("tools").append(write);
-  }
+  if (key.get() && !thread && !view) $("tools").append(addForm());
 
   const problems = [];
   try {
@@ -371,7 +318,7 @@ async function start() {
       console.error(error);
       problems.push("couldn't reach AniList");
     }
-  } else if (section !== "blog" && (!thread || anilistId)) {
+  } else if (!thread || anilistId) {
     try {
       more = await loadAniList();
       // a title's own page needs its whole history for the episode list
@@ -387,7 +334,7 @@ async function start() {
   }
   render();
   if (problems.length) $("status").textContent = problems.join(" · ");
-  $("more").hidden = !more || Boolean(thread) || Boolean(view) || section !== "log";
+  $("more").hidden = !more || Boolean(thread) || Boolean(view);
   $("more").onclick = async () => {
     $("more").disabled = true;
     try {

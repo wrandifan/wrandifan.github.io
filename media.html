@@ -11,33 +11,22 @@
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="media.css">
 </head>
-<body data-page="log">
-    <div class="layout">
-        <nav class="side">
-            <a href="index.html">home</a>
-            <a href="https://twitter.com/wrandifan">twitter</a>
-            <a href="https://twitch.tv/wrandifan">twitch</a>
-            <a href="https://discord.gg/5UB2gWBXqt">discord</a>
-            <a href="media.html" aria-current="page">log</a>
-            <a href="blog.html">blog</a>
-        </nav>
-        <main>
-            <header>
-                <div>
-                    <span class="name">media log</span>
-                    <p>things i've been into</p>
-                </div>
-                <a href="media.html?view=index">index &amp; search</a>
-            </header>
-            <div id="tools"></div>
-            <div id="page"></div>
-            <div id="threads"></div>
-            <p id="status">loading...</p>
-            <button id="more" hidden>load more</button>
-            <footer><a href="#" id="login">log in</a></footer>
-        </main>
-    </div>
-    <script type="module" src="nav.js"></script>
+<body>
+    <main>
+        <header>
+            <div>
+                <a class="name" href="media.html">wrandifan's media log</a>
+                <p>things i've been into</p>
+            </div>
+            <nav><a href="media.html?view=index">index &amp; search</a> · <a href="/">home</a></nav>
+        </header>
+        <div id="tools"></div>
+        <div id="page"></div>
+        <div id="threads"></div>
+        <p id="status">loading...</p>
+        <button id="more" hidden>load more</button>
+        <footer><a href="#" id="login">log in</a></footer>
+    </main>
     <script type="module" src="media.js"></script>
 </body>
 </html>
