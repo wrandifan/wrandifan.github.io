@@ -53,6 +53,11 @@ header {
     border-bottom: 2px solid #0356fc;
 }
 header p { margin: 0; font-size: 0.9rem; }
+.views { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: flex-end; }
+.views a[aria-current] { font-weight: 700; text-decoration: none; }
+.back { display: inline-block; margin: 0.6rem 0; }
+.divider { margin: 1.6rem 0 0.4rem; padding-bottom: 0.2rem; border-bottom: 2px solid #0356fc; }
+.divider small { margin-left: 0.5rem; font-weight: 400; opacity: 0.6; }
 .name { font-size: 1.4rem; font-weight: 700; text-decoration: none; }
 .thread { padding: 10px; border-bottom: 1px solid #0356fc; }
 .thread h2 { margin: 0.2rem 0 0.6rem; line-height: 1.2; font-size: 1.3rem; }

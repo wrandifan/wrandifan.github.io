@@ -264,7 +264,7 @@ function subthreads(t, parent) {
 // home title > character > ... for the page you're on
 function trail(t, path) {
   const parts = path.split(SEP).slice(0, -1);
-  return el("p", {}, el("a", { href: href(t.id), textContent: `← ${t.title}` }),
+  return el("p", {}, el("a", { href: href(t.id), textContent: t.title }),
     ...parts.flatMap((part, i) => [" / ", el("a", { href: href(t.id, parts.slice(0, i + 1).join(SEP)), textContent: threadName(t, part) })]));
 }
 
@@ -491,6 +491,21 @@ const indexTable = (rows, sort, reversed) =>
         el("td", { textContent: releasedOn(t) || "—" }),
         el("td", { textContent: completedOn(t) || "—" }))));
 
+// Only what's finished, latest on top, divided by the year you finished it in.
+function renderCompleted() {
+  const done = sorted([...titles.values()].filter(completedOn), "date completed");
+  const years = new Map();
+  for (const t of done) {
+    const year = completedOn(t).slice(0, 4);
+    years.set(year, [...(years.get(year) || []), t]);
+  }
+  $("status").textContent = done.length ? "" : "nothing here yet";
+  $("page").replaceChildren(...[...years].flatMap(([year, rows]) => [
+    el("h3", { className: "divider" }, year, el("small", { textContent: `${rows.length}` })),
+    indexTable(rows, "date completed", false),
+  ]));
+}
+
 // Everything under one kind: a block per year (the newest starts open), seasons as headings inside.
 function shelf(kind, found, searching, open, sort, reversed) {
   const group = (list, depth) => {
@@ -530,7 +545,9 @@ function renderIndex() {
   search.className = "search";
   const results = el("div");
   const text = new Map(all.map((t) => [t, searchText(t)]));
-  const open = new Set();
+  // which years are unfolded, kept so that coming back finds the list as you left it
+  const open = new Set(JSON.parse(sessionStorage.getItem("open") || "[]"));
+  addEventListener("pagehide", () => sessionStorage.setItem("open", JSON.stringify([...open])));
   const chips = el("div", { className: "chips" });
   // tab and filters live in the address, so a filtered view can be bookmarked or shared
   let chosen = params.get("kind") || "all";
@@ -610,8 +627,34 @@ function render() {
   if (section === "blog") renderBlog();
   else if (section === "home") renderHome();
   else if (view === "index") renderIndex();
+  else if (view === "completed") renderCompleted();
   else if (thread) renderTitle();
   else showCards(logCards());
+}
+
+// "← back" returns to wherever you came from on this site; arriving from elsewhere, it goes to the list.
+function backLink() {
+  const link = el("a", { href: section === "blog" ? "blog.html" : "media.html", textContent: "← back", className: "back" });
+  link.onclick = (event) => {
+    if (!document.referrer.startsWith(`${location.origin}/`) || history.length < 2) return;
+    event.preventDefault();
+    history.back();
+  };
+  return link;
+}
+
+// The pages fill in after loading, too late for the browser to restore your place by itself.
+const place = () => `scroll:${location.pathname}${location.search}`;
+history.scrollRestoration = "manual";
+addEventListener("pagehide", () => sessionStorage.setItem(place(), scrollY));
+function restoreScroll() {
+  const how = performance.getEntriesByType("navigation")[0]?.type;
+  if (how === "back_forward" || how === "reload") scrollTo(0, Number(sessionStorage.getItem(place())) || 0);
+}
+
+// marks which of the log's views you're on
+for (const link of document.querySelectorAll(".views a")) {
+  if (!thread && new URL(link.href).searchParams.get("view") === params.get("view")) link.setAttribute("aria-current", "page");
 }
 
 // GitHub sends you back with the session after the #. A session that has expired is dropped.
@@ -652,7 +695,7 @@ async function start() {
     problems.push("couldn't load posts and added titles");
   }
   let more = false;
-  if (view === "index") {
+  if (view === "index" || view === "completed") {
     try {
       await loadIndex();
     } catch (error) {
@@ -677,8 +720,10 @@ async function start() {
     }
   }
   render();
+  if (thread) $("page").prepend(backLink());
   if (problems.length) $("status").textContent = problems.join(" · ");
   $("more").hidden = !more || Boolean(thread) || Boolean(view) || section !== "log";
+  restoreScroll();
   $("more").onclick = async () => {
     $("more").disabled = true;
     try {
